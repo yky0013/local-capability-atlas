@@ -12,6 +12,7 @@ import sys
 import tempfile
 from urllib.parse import unquote
 from environment_catalog import validate as validate_environment
+from native_scan import relative_worker
 
 ROOT=pathlib.Path(__file__).resolve().parent
 HIDDEN=getattr(subprocess,'CREATE_NO_WINDOW',0)
@@ -77,6 +78,8 @@ def inputs_fingerprint(root,stage,rg,env):
         if result.returncode not in (0,1):raise RuntimeError('本地技能文件扫描未完成')
         files.update(pathlib.Path(line) for line in result.stdout.splitlines())
     files.update(root.glob('*.py'));files.update((root/'src').glob('*'))
+    worker = relative_worker()
+    if worker and (root/worker).is_file(): files.add(root/worker)
     files.update([codex/'config.toml',codex/'skill-runtimes/manifest.json'])
     files.update(root/'data'/name for name in ['reference-review.json','summaries-zh.json','session-skills.json','session-tools-final.json','mcp-probes.json'])
     digest=hashlib.sha256()
@@ -126,7 +129,7 @@ def run_refresh(root=ROOT):
         stage=pathlib.Path(folder)
         if not stage.resolve().is_relative_to(work.resolve()):raise RuntimeError('临时构建目录越界')
         shutil.copytree(root/'data',stage/'data');shutil.copytree(root/'src',stage/'src')
-        for name in ('collect_host.py','session_inventory.py','check_runtimes.py','environment_catalog.py','audit.py','build.py'):shutil.copy2(root/name,stage/name)
+        for name in ('collect_host.py','session_inventory.py','check_runtimes.py','environment_catalog.py','native_scan.py','audit.py','build.py'):shutil.copy2(root/name,stage/name)
         def run(name,*args):
             # Child helper processes may outlive the collector briefly on Windows.
             # Keep their working directory out of the temporary tree to allow cleanup.
@@ -134,13 +137,14 @@ def run_refresh(root=ROOT):
             if result.returncode:
                 label={'collect_host.py':'读取本机安装清单','check_runtimes.py':'检查运行环境','environment_catalog.py':'采集 CLI 和 API','audit.py':'扫描技能目录','build.py':'生成新网页'}[name]
                 raise RuntimeError(label+'未完成，当前页面已保留。')
+            return result.stdout
         run('collect_host.py','--preserve-session')
-        run('environment_catalog.py')
+        scan_stats=json.loads(run('environment_catalog.py','--worker-root',str(root.resolve()),'--stats-json'))
         revision=inputs_fingerprint(root,stage,rg,env)
         previous=read_json(root/'data/auto-update-state.json',{})
         atlas_before=read_json(root/'data/atlas.json',{})
         if previous.get('revision')==revision and atlas_before.get('buildRevision')==revision:
-            return {'revision':revision,'changed':False,'capturedAt':atlas_before.get('capturedAt')}
+            return {'revision':revision,'changed':False,'capturedAt':atlas_before.get('capturedAt'),'environmentScan':scan_stats}
         run('check_runtimes.py');run('audit.py')
         atlas=read_json(stage/'data/atlas.json');atlas['buildRevision']=revision;atlas['updateMode']='on-open'
         write_json(stage/'data/atlas.json',atlas)
@@ -164,6 +168,6 @@ def run_refresh(root=ROOT):
             for old in (backup/'data').glob('*.json'):atomic_write(root/'data'/old.name,old.read_bytes())
             for rel in ('dist/index.html','打开分类网页.html'):atomic_write(root/rel,(backup/rel).read_bytes())
             raise RuntimeError('发布新网页失败，已恢复上一版')
-        result={'revision':revision,'changed':True,'capturedAt':atlas['capturedAt'],'backup':str(backup.relative_to(root)).replace('\\','/')}
+        result={'revision':revision,'changed':True,'capturedAt':atlas['capturedAt'],'backup':str(backup.relative_to(root)).replace('\\','/'),'environmentScan':scan_stats}
         write_json(root/'data/auto-update-state.json',result)
         return result

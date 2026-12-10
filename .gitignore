@@ -1,6 +1,7 @@
 /*
 !/.gitignore
 !/README.md
+!/PERFORMANCE.md
 !/AGENTS.md
 !/design.md
 !/*.py
@@ -9,6 +10,13 @@
 !/desktop/
 /desktop/*
 !/desktop/AtlasLauncher.cs
+!/native/
+/native/*
+!/native/build.py
+!/native/pkgscan/
+/native/pkgscan/*
+!/native/pkgscan/go.mod
+!/native/pkgscan/*.go
 !/examples/
 /examples/*
 !/examples/demo_atlas.py
@@ -16,6 +24,7 @@
 /verification/*
 !/verification/*.py
 !/verification/*.cjs
+!/verification/performance_reference.json
 !/translation-zh-20261101/
 /translation-zh-20261101/*
 !/translation-zh-20261101/browser_zh_qa.cjs

@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import hashlib
+from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import knowledge_search
 
 TEXT_SUFFIXES = {'.md', '.markdown', '.txt'}
 SKIP_DIRS = {'node_modules', '__pycache__'}
@@ -130,7 +132,7 @@ def native_pick(kind):
     return p.stdout.strip()
 
 class KnowledgeIndex:
-    def __init__(self,root,picker=None):
+    def __init__(self,root,picker=None,*,use_trigram=True):
         self.file=Path(root)/'local-knowledge/index.sqlite3'
         self.picker=picker or native_pick
         self.tickets={}
@@ -138,9 +140,13 @@ class KnowledgeIndex:
         self.pick_lock=threading.Lock()
         self.schema_lock=threading.Lock()
         self.initialized=False
+        self.use_trigram=use_trigram
+        self.trigram_ready=False
+        self.search_checked=False
+        self.ascii_lower=False
 
     @contextlib.contextmanager
-    def db(self,write=False):
+    def db(self,write=False,*,lookup=False):
         self.file.parent.mkdir(exist_ok=True,parents=True)
         existed=self.file.exists()
         c=sqlite3.connect(self.file,timeout=30)
@@ -152,9 +158,27 @@ class KnowledgeIndex:
                     if not self.initialized or not existed:
                         c.execute('PRAGMA journal_mode=WAL')
                         c.executescript(SCHEMA)
+                        self.trigram_ready=False
+                        self.search_checked=False
+                        self.ascii_lower=c.execute("SELECT lower('AÄ')").fetchone()[0]=='aÄ'
                         self.initialized=True
+            if (write or lookup) and self.use_trigram and not self.search_checked:
+                with self.schema_lock:
+                    if not self.search_checked:
+                        self.trigram_ready=knowledge_search.prepare(c)
+                        self.search_checked=True
             if write: c.execute('BEGIN IMMEDIATE')
-            with c: yield c
+            with c:
+                yield c
+                if write and self.trigram_ready:
+                    c.execute('SAVEPOINT atlas_update_postings')
+                    try:
+                        knowledge_search.sync(c)
+                    except sqlite3.DatabaseError:
+                        if not c.in_transaction: raise
+                        c.execute('ROLLBACK TO atlas_update_postings')
+                        self.trigram_ready=False
+                    c.execute('RELEASE atlas_update_postings')
         finally: c.close()
 
     def choose(self,kind):
@@ -193,10 +217,17 @@ class KnowledgeIndex:
     def _index(self,c,lib,path,kind,settings):
         if not path.exists(): raise ValueError('找不到原资料，请检查文件夹或数据库的位置。')
         if linked(path) or path.resolve(strict=True)!=path: raise ValueError('原资料的位置已改变，请重新选择来源。')
-        c.execute('DELETE FROM notes WHERE library=?',(lib,))
         entries=folder_notes(path) if kind=='folder' else sqlite_notes(path,settings)
         rows=((key('kbdoc-',lib,ident),lib,loc,title,body) for ident,loc,title,body in entries)
-        c.executemany('INSERT INTO notes(id,library,location,title,body) VALUES(?,?,?,?,?)',rows)
+        c.execute('CREATE TEMP TABLE atlas_seen(id TEXT PRIMARY KEY) WITHOUT ROWID')
+        while batch:=list(islice(rows,256)):
+            c.executemany('INSERT INTO atlas_seen(id) VALUES(?)',((row[0],) for row in batch))
+            c.executemany('''INSERT INTO notes(id,library,location,title,body) VALUES(?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET location=excluded.location,title=excluded.title,body=excluded.body
+                WHERE notes.location IS NOT excluded.location OR notes.title IS NOT excluded.title
+                   OR notes.body IS NOT excluded.body''',batch)
+        c.execute('''DELETE FROM notes WHERE library=?
+            AND NOT EXISTS(SELECT 1 FROM atlas_seen s WHERE s.id=notes.id)''',(lib,))
         updated=dt.datetime.now().astimezone().isoformat(timespec='seconds')
         c.execute('UPDATE libraries SET updated=? WHERE id=?',(updated,lib))
         return {'id':lib,'count':c.execute('SELECT COUNT(*) FROM notes WHERE library=?',(lib,)).fetchone()[0],'updatedAt':updated}
@@ -241,17 +272,42 @@ class KnowledgeIndex:
     def search(self,lib='',query='',offset=0,limit=12):
         if not self.file.exists(): return {'items':[],'total':0}
         limit=max(1,min(int(limit),50));offset=max(0,int(offset));q=query.strip()
-        clause=" FROM notes n JOIN libraries l ON l.id=n.library WHERE (?='' OR n.library=?)"
-        values=[lib,lib]
-        if q:
-            clause+=' AND (instr(lower(n.title),lower(?)) OR instr(lower(n.location),lower(?)) OR instr(lower(n.body),lower(?)))'
-            values += [q,q,q]
-        fields='SELECT n.id,n.library,n.title,n.location,l.name source,l.updated,substr(n.body,max(1,instr(lower(n.body),lower(?))-35),210) snippet'
-        with self.db() as c:
+        with self.db(lookup=len(q)>=3) as c:
             c.execute('BEGIN')
-            total=c.execute('SELECT COUNT(*)'+clause,values).fetchone()[0]
-            rows=c.execute(fields+clause+' ORDER BY n.title,n.id LIMIT ? OFFSET ?',[q,*values,limit,offset])
-            return {'items':[self.note_row(r) for r in rows],'total':total}
+            predicates,values=[],[]
+            if lib:
+                predicates.append('n.library=?');values.append(lib)
+            snippet='substr(n.body,1,210)'
+            snippet_args=[]
+            folded=''
+            if q:
+                folded=c.execute('SELECT lower(?)',(q,)).fetchone()[0]
+                # Stock SQLite folds only ASCII A-Z. A Chinese-only (or numeric)
+                # needle therefore matches the original bytes without a lower(body) copy.
+                raw=self.ascii_lower and '\x00' not in q and not any('a'<=ch<='z' for ch in folded)
+                def haystack(col): return 'n.'+col if raw else 'lower(n.'+col+')'
+                predicates.append('('+' OR '.join('instr('+haystack(col)+',?)' for col in ('title','location','body'))+')')
+                values.extend([folded]*3)
+                snippet='substr(n.body,max(1,instr('+haystack('body')+',?)-35),210)'
+                snippet_args=[folded]
+            fields='SELECT n.id,n.library,n.title,n.location,l.name source,l.updated,'+snippet+' snippet'
+            def page(source, params):
+                clause=' FROM '+source+' JOIN libraries l ON l.id=n.library'
+                if predicates: clause+=' WHERE '+' AND '.join(predicates)
+                total=c.execute('SELECT COUNT(*)'+clause,params).fetchone()[0]
+                if offset>=total: return {'items':[],'total':total}
+                rows=c.execute(fields+clause+' ORDER BY n.title,n.id LIMIT ? OFFSET ?',[*snippet_args,*params,limit,offset])
+                return {'items':[self.note_row(r) for r in rows],'total':total}
+            if self.trigram_ready and len(folded)>=3:
+                try:
+                    gram=knowledge_search.candidate(c,folded,lib)
+                    if gram is not None:
+                        return page(knowledge_search.CANDIDATE_SOURCE,[gram,*values])
+                except sqlite3.DatabaseError:
+                    # A query or an optional FTS index may be unavailable; retry on
+                    # the original note tables inside the same read transaction.
+                    pass
+            return page('notes n',values)
 
     def cards(self,ids):
         if not ids or not self.file.exists(): return []

@@ -15,6 +15,7 @@ import sys
 import tomllib
 from urllib.parse import urlsplit
 import zipfile
+from native_scan import cached_header, read_batch
 
 ROOT = Path(__file__).resolve().parent
 COMMAND = re.compile(r"[\w][\w.+@-]{0,100}\Z", re.UNICODE)
@@ -169,15 +170,24 @@ def add_cli(inv, path, source, category, explicit=False):
     if row['status'] == '执行别名已发现' and not alias:
         row['status'] = '命令文件已发现'
 
-def scan_python(inv, folder, label):
+def scan_python(inv, folder, label, headers=None, metrics=None):
     def module_exists(name):
         return (folder/name).is_dir() or (folder/(name+'.py')).is_file() or any(folder.glob(name+'.*.pyd'))
     for dist in metadata.distributions(path=[str(folder)]):
         try:
-            pkg = dist.metadata.get('Name') or ''
+            # Keep importlib's discovery order and its handling of non-filesystem or
+            # unusual distributions. The Go cache only replaces two header reads.
+            pair = cached_header(dist,folder,headers)
+            if metrics is not None:
+                name = 'goHeaders' if pair is not None else 'pythonHeaders'
+                metrics[name] = metrics.get(name,0) + 1
+            if pair is not None:
+                pkg, version = pair
+            else:
+                message = dist.metadata
+                pkg, version = message.get('Name') or '', message.get('Version') or ''
             if not PACKAGE.fullmatch(pkg):
                 continue
-            version = dist.version or ''
             if not re.fullmatch(r'[\w.+!-]{0,64}', version):
                 version = ''
             modules = (dist.read_text('top_level.txt') or '').splitlines()
@@ -193,8 +203,9 @@ def scan_python(inv, folder, label):
         except (OSError, ValueError, UnicodeError):
             continue
 
-def scan_runtime(inv, manifest):
+def scan_runtime(inv, manifest, *, backend='auto', worker_root=ROOT, metrics=None):
     seen_python = set()
+    python_sites = []
     for entry in manifest.get('environments', []):
         label = str(entry['name'])
         py = local_dir(entry.get('python'))
@@ -204,7 +215,7 @@ def scan_runtime(inv, manifest):
             site = py.parent.parent/'Lib/site-packages'
             if site.is_dir() and site not in seen_python:
                 seen_python.add(site)
-                scan_python(inv, site, label)
+                python_sites.append((site,label))
         node_root = local_dir(entry.get('runtime') or entry.get('cwd'))
         if entry.get('node') and node_root:
             for path in list_dir(node_root/'node_modules/.bin'):
@@ -219,7 +230,12 @@ def scan_runtime(inv, manifest):
                             '包元数据已发现，加载未验证', label+' · '+p.as_posix())
     site = Path(sys.prefix)/'Lib/site-packages'
     if site.is_dir() and site not in seen_python:
-        scan_python(inv, site, '采集器 Python')
+        python_sites.append((site,'采集器 Python'))
+    batch = read_batch(worker_root,[s for s,_ in python_sites],backend)
+    if metrics is not None:
+        metrics.update(engine='go' if batch is not None else 'python', sites=len(python_sites))
+    for index,(folder,label) in enumerate(python_sites):
+        scan_python(inv,folder,label,None if batch is None else batch[index],metrics)
 
 def host_only(url):
     try:
@@ -388,7 +404,7 @@ def method_snapshot(data_dir):
             continue
     return max(dated,key=lambda pair:pair[0])[1] if dated else {}
 
-def collect(data_dir, env=None):
+def collect(data_dir, env=None, *, backend='auto', worker_root=ROOT, metrics=None):
     env = dict(os.environ) if env is None else env
     home = Path.home()
     paths, apps = win_sources()
@@ -403,7 +419,7 @@ def collect(data_dir, env=None):
         for path in list_dir(folder):
             add_cli(inv,path,'PATH',category)
     manifest = load_json(home/'.codex/skill-runtimes/manifest.json',{})
-    scan_runtime(inv, manifest)
+    scan_runtime(inv, manifest, backend=backend, worker_root=worker_root, metrics=metrics)
     scan_paper_services(inv,home)
     scan_services(inv,home,apps,env)
     helper = load_json(data_dir/'auto-update-config.json', {})
@@ -434,8 +450,20 @@ def validate(inventory):
             all_ids.add(row['id'])
 
 if __name__ == '__main__':
+    import argparse
+    from time import perf_counter
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--backend',choices=('auto','go','python'),default='auto')
+    parser.add_argument('--worker-root',type=Path,default=ROOT,help='Fixed atlas installation used by a staged refresh')
+    parser.add_argument('--stats-json',action='store_true',help='Print only non-sensitive timing and reader counts')
+    args = parser.parse_args()
     data = ROOT/'data'
-    inventory = collect(data)
+    metrics = {}
+    start = perf_counter()
+    inventory = collect(data,backend=args.backend,worker_root=args.worker_root,metrics=metrics)
     validate(inventory)
     (data/'environment-catalog.json').write_text(json.dumps(inventory,ensure_ascii=False,indent=2),encoding='utf-8')
-    print('Discovered',len(inventory['cli']),'CLI commands and',len(inventory['api']),'API entries.')
+    metrics['elapsedMs'] = round((perf_counter()-start)*1000,1)
+    if not args.stats_json:
+        print('Discovered',len(inventory['cli']),'CLI commands and',len(inventory['api']),'API entries.')
+    print(json.dumps(metrics))

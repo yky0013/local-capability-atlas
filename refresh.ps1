@@ -6,7 +6,7 @@ $atlasRoot = $PSScriptRoot
 $snapshotStamp = [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(8)).ToString('yyyyMMdd-HHmmss-fff')
 $snapshotRoot = Join-Path $atlasRoot ('updates\snapshots\' + $snapshotStamp)
 New-Item -ItemType Directory -Path $snapshotRoot -ErrorAction Stop | Out-Null
-foreach ($atlasItem in @('data', 'src', '打开分类网页.html', 'README.md', 'AGENTS.md', 'build.py', 'audit.py', 'collect_host.py', 'session_inventory.py', 'check_runtimes.py', 'environment_catalog.py', 'refresh.ps1')) {
+foreach ($atlasItem in @('data', 'src', 'native', '打开分类网页.html', 'README.md', 'AGENTS.md', 'build.py', 'audit.py', 'collect_host.py', 'session_inventory.py', 'check_runtimes.py', 'environment_catalog.py', 'native_scan.py', 'knowledge_store.py', 'knowledge_search.py', 'refresh.ps1')) {
     $atlasSource = Join-Path $atlasRoot $atlasItem
     if (Test-Path -LiteralPath $atlasSource) { Copy-Item -LiteralPath $atlasSource -Destination $snapshotRoot -Recurse }
 }
