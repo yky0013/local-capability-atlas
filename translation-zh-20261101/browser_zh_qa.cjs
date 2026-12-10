@@ -1,4 +1,4 @@
-const {chromium}=require('../verification/browser_support.cjs');
+const {chromium,selectConnection}=require('../verification/browser_support.cjs');
 const fs=require('fs'),path=require('path'),{pathToFileURL}=require('url');
 const R=__dirname,P=path.dirname(R),A=JSON.parse(fs.readFileSync(path.join(P,'data/atlas.json'),'utf8')),T=JSON.parse(fs.readFileSync(path.join(P,'data/translations-zh.json'),'utf8'));
 const OUT=process.env.ATLAS_QA_OUT||R;
@@ -24,8 +24,11 @@ const results=[],errors=[],external=[];function check(name,passed,detail){result
  await page.locator('#readerMode').selectOption('original');const originalLines=source.split('\n');if(originalLines.at(-1)==='')originalLines.pop();check('original still available',JSON.stringify(await page.locator('#codeLines .line-text').allTextContents())===JSON.stringify(originalLines.map(x=>x||' ')));
  await page.locator('#readerMode').selectOption('bilingual');check('bilingual columns align',await page.locator('#codeLines .line-zh').count()===s.lineCount&&await page.locator('#codeLines .line-original').count()===s.lineCount);
  await page.screenshot({path:path.join(OUT,'reader-bilingual.png')});
- await page.locator('#readerMode').selectOption('zh');await page.locator('#tabEvidence').click();await page.locator('#readerContent .edge-evidence>summary').first().click();check('Chinese reference evidence available',await page.locator('#readerContent blockquote[lang="zh-CN"]').count()>0);
- const ref=s.references.find(r=>['call','handoff','reference'].includes(r.kind));await page.locator(`#readerContent [data-evidence-line="${ref.line}"]`).first().click();check('evidence jumps to original line',await page.locator('#readerMode').inputValue()==='original'&&await page.locator('.code-line.highlight').getAttribute('data-line')===String(ref.line));
+ await page.locator('#readerMode').selectOption('zh');await page.locator('#tabEvidence').click();
+ const ref=s.references.find(r=>['call','handoff','reference'].includes(r.kind));
+ await selectConnection(page,s.id,ref.targetId||'unresolved:'+ref.target);
+ check('Chinese reference evidence available',await page.locator('#connectionEvidence blockquote[lang="zh-CN"]').count()>0);
+ await page.locator(`#connectionEvidence [data-evidence-line="${ref.line}"]`).first().click();check('evidence jumps to original line',await page.locator('#readerMode').inputValue()==='original'&&await page.locator('.code-line.highlight').getAttribute('data-line')===String(ref.line));
  await page.locator('#closeReader').click();await page.locator(`[data-open="${s.id}"]`).first().click();check('evidence jump does not replace Chinese preference',await page.locator('#readerMode').inputValue()==='zh');await page.locator('#closeReader').click();
  await page.locator('#search').fill(query);await page.waitForTimeout(180);check('Chinese-only text not mistaken for metadata search',await page.locator('[data-skill-row]').count()===0);
  await page.locator('#advancedFilters summary').click();await page.locator('#fulltext').check();check('Chinese full-text search finds source',await page.locator(`[data-skill-row="${s.id}"]`).count()===1);

@@ -20,7 +20,7 @@ function ok(name,c){assert.ok(c,name);checks.push(name);}
   await p.locator('#nav [data-view="api"]').click();const api=atlas.environment.api.at(-1);
   await p.locator('#search').fill(api.identifier);
   await p.locator(`#view [data-environment-id="${api.id}"] .skill-name`).click();
-  ok('search reaches an unloaded API and opens the overview',await p.locator('#tabOverview').getAttribute('aria-selected')==='true'&&await p.locator('#readerContent .meta-pairs').count()===0);
+  ok('search reaches an unloaded API and shows the overview above its folded evidence',await p.locator('#readerOverview').isVisible()&&(await p.locator('#readerOverview').innerText()).includes(api.summary)&&!await p.locator('.environment-evidence').isVisible());
   await p.locator('#tabDetails').click();ok('API evidence stays folded until requested',await p.locator('#readerContent .reader-disclosure').count()===1&&!await p.locator('#readerContent .environment-evidence').isVisible());
   await p.locator('#closeReader').click();await p.locator('#nav [data-view="relations"]').click();
   ok('relations initially displays no quotes or target panel',await p.locator('.rel-source,.edge blockquote').count()===0);

@@ -1,4 +1,4 @@
-const {chromium,showAll,expand}=require('./browser_support.cjs');
+const {chromium,showAll,expand,selectConnection}=require('./browser_support.cjs');
 const fs=require('fs');const path=require('path');const {pathToFileURL}=require('url');
 const R=path.resolve(__dirname,'..'), A=JSON.parse(fs.readFileSync(path.join(R,'data/atlas.json'),'utf8'));
 const OUT=process.env.ATLAS_QA_OUT||__dirname;
@@ -37,8 +37,10 @@ const checks=[],errors=[],external=[];const check=(name,ok,detail)=>{checks.push
  await page.locator('#tabSource').click();
  await page.locator('#sourceFind').fill('huashu-gpt-image');check('in-file search matches',await page.locator('.code-line.match').count()>=3);
  await page.locator('#findNext').click();check('next source match',/2 \/ /.test(await page.locator('#sourceMatches').textContent()));
- await page.locator('#tabEvidence').click();check('missing named target visible',await page.locator('#readerContent').getByText('目标未找到',{exact:true}).count()>=1);
- await page.locator('#readerContent .edge-evidence > summary').first().click();
+ await page.locator('#tabEvidence').click();
+ const missing=hu.references.find(r=>['call','handoff','reference'].includes(r.kind)&&!r.targetId);
+ await selectConnection(page,hu.id,'unresolved:'+missing.target);
+ check('missing named target visible',await page.locator('.connection-card').getByText('目标未找到',{exact:true}).count()>=1);
  const evidence=page.locator('#readerContent [data-evidence-line]:visible').first(),evidenceLine=await evidence.getAttribute('data-evidence-line');
  await evidence.click();check('evidence navigation highlights correct line',await page.locator('.code-line.highlight').getAttribute('data-line')===evidenceLine);
  await page.screenshot({path:path.join(OUT,'source-reader.png')});

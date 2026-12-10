@@ -27,7 +27,7 @@ function renderEnvironmentDetails(entry){
   const host = /^https?:\/\/[^/]+$/.test(entry.identifier);
   const fields = [['类型',entryTypeLabel(entry)+' · '+entry.category], ['来源分组',entry.group],
     [entry.entryType === 'cli' ? '命令入口' : host ? '服务主机' : '接口标识',entry.identifier], ['确认状态',entry.status], ['观察时间',date || '不确定']];
-  $('readerContent').innerHTML = `<section class="reader-panel"><h3>入口信息</h3><p>${escapeHtml(entry.summary)}</p>
+  $('readerContent').innerHTML = `<section class="reader-panel"><h3>入口信息</h3>
     <dl class="meta-pairs">${fields.map(([k,v])=>`<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('')}</dl>
     <details class="reader-disclosure"><summary>登记依据 · ${entry.evidence.length} 项</summary>${Disclosure.list('entry-evidence',entry.evidence,s=>`<div>${escapeHtml(s)}</div>`,'environment-evidence',entry.id)}</details></section>`;
 }

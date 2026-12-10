@@ -1,0 +1,66 @@
+.reader-header { align-items: flex-start; flex: none; padding-bottom: 12px; }
+.reader-intro { flex: 1; min-width: 0; }
+.reader-overview {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 12px; margin-top: 4px;
+  max-height: min(22dvh, 160px); overflow: auto; color: var(--muted); font-size: 14px; line-height: 1.65;
+}
+.reader-overview p { flex: 0 1 auto; display: inline; margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.reader-category { flex: none; max-width: 100%; color: var(--accent); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.reader-overview-status { font-size: 13px; }
+.reader-file-path { flex: none; margin: 0; padding: 6px 26px; max-height: 64px; overflow: auto; border-bottom: 1px solid var(--line); }
+.reader-connections { padding: 20px 24px 28px; min-width: 0; }
+.connection-scroll {
+  overflow: auto; max-height: min(59dvh, 560px); border: 1px solid var(--line); border-radius: 7px; background: var(--code);
+}
+.connection-scroll:focus-visible { outline-offset: -3px; }
+.connection-stage {
+  position: relative; isolation: isolate; display: flex; justify-content: center; align-items: center;
+  gap: clamp(68px, 10vw, 168px); width: max-content; min-width: 100%; min-height: 224px; padding: 30px 30px;
+  background: radial-gradient(circle, var(--line) 1px, transparent 1.2px) 0 0 / 24px 24px;
+}
+.connection-column {
+  z-index: 1; display: flex; flex-direction: column; gap: 14px;
+  width: clamp(176px, 21vw, 216px); pointer-events: none;
+}
+.connection-card {
+  min-width: 0; min-height: 92px; padding: 14px 14px 12px; pointer-events: auto;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 2px 6px #19342412;
+}
+.connection-card.current { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.connection-card-head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.connection-card-head strong, .connection-name {
+  min-width: 0; color: var(--ink); font: 600 15px/1.35 var(--mono); overflow-wrap: anywhere;
+}
+.connection-name { padding: 0; border: 0; background: transparent; text-align: left; }
+.connection-name:hover { color: var(--accent); text-decoration: underline; background: transparent; }
+.connection-port { flex: none; width: 7px; height: 7px; border: 1.5px solid var(--muted); border-radius: 50%; margin-top: 6px; }
+.current .connection-port { background: var(--accent); border-color: var(--accent); }
+.connection-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 12px; min-width: 0; }
+.connection-tags {
+  min-width: 0; max-width: 100%; padding: 2px 7px; font-size: var(--type-floor); line-height: 1.5;
+  border: 0; border-radius: 4px; color: var(--accent); background: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.connection-current { margin-left: auto; flex: none; color: var(--muted); font-size: var(--type-floor); }
+.connection-wires { position: absolute; inset: 0; pointer-events: none; }
+.connection-edge { cursor: pointer; outline: none; }
+.connection-hit { fill: none; stroke: transparent; stroke-width: 18px; pointer-events: stroke; }
+.connection-line { fill: none; stroke: var(--accent); stroke-width: 2px; pointer-events: none; }
+#readerGraphArrow path { fill: var(--accent); }
+.connection-edge:hover .connection-line, .connection-edge[aria-pressed=true] .connection-line,
+.connection-edge:focus-visible .connection-line { stroke-width: 3.3px; }
+.connection-caption, .connection-pages { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; }
+.connection-caption { justify-content: space-between; padding: 8px 1px; color: var(--muted); }
+.connection-pages button { padding: 3px 8px; font-size: var(--type-floor); }
+#connectionEvidence { padding: 10px 0; }
+#connectionEvidence h3 { margin: 0 0 9px; font: 600 15px/1.5 var(--mono); overflow-wrap: anywhere; }
+.connection-direction { color: var(--accent); }
+.connection-record { margin: 0; padding: 9px 0; border-top: 1px solid var(--line); }
+.connection-record > summary, .connection-other > summary { color: var(--accent); cursor: pointer; font-size: 13px; }
+.connection-record blockquote { margin: 8px 0; padding: 9px 12px; font: 13px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); background: var(--code); border-left: 2px solid var(--line); }
+.connection-other { margin-top: 8px; }
+@media(max-width: 650px) {
+  .reader-connections { padding: 12px 10px 18px; }
+  .connection-stage { gap: 54px; padding: 22px 14px; min-height: 178px; }
+  .connection-column { width: 170px; }
+  .reader-file-path { padding-inline: 14px; }
+}

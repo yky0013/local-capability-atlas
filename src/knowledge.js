@@ -175,10 +175,15 @@ const Knowledge = (function knowledgeClient(){
   function details(entry){
     const pairs=[['资料类型',entry.resource==='library'?(entry.kind==='folder'?'资料文件夹':'SQLite 数据库'):'笔记／数据记录'],
       ['来源',entry.source||entry.name],['位置',entry.location],['上次索引',entry.updatedAt]];
-    $('readerContent').innerHTML=`<section class="reader-panel"><h3>来源信息</h3><dl class="meta-pairs">${pairs.map(([k,v])=>`<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('')}<dt>原始位置</dt><dd class="path" id="kbOrigin"></dd></dl></section>`;
-    const origin=$('kbOrigin');
-    request('source',{id:entry.id}).then(r=>{if(origin.isConnected)origin.textContent=[r.path,r.position].filter(Boolean).join(' · ');})
-      .catch(e=>{if(origin.isConnected)origin.textContent=e.message;});
+    $('readerContent').innerHTML=`<section class="reader-panel"><h3>来源信息</h3><dl class="meta-pairs">${pairs.map(([k,v])=>`<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('')}</dl><details class="reader-disclosure" id="kbOriginDisclosure"><summary>查看原始位置</summary><p class="path" id="kbOrigin"></p></details></section>`;
+    const origin=$('kbOrigin'),disclosure=$('kbOriginDisclosure');
+    let requested=false;
+    disclosure.addEventListener('toggle',async()=>{
+      if(!disclosure.open||requested)return;
+      requested=true;
+      try{const r=await request('source',{id:entry.id});if(origin.isConnected)origin.textContent=[r.path,r.position].filter(Boolean).join(' · ');}
+      catch(e){requested=false;if(origin.isConnected)origin.textContent=e.message;}
+    });
   }
   async function copyOrigin(entry){
     try{const r=await request('source',{id:entry.id});await copyText([r.path,r.position].filter(Boolean).join(' · '),'来源');}

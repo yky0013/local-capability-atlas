@@ -162,10 +162,11 @@ function finishTagEdit(result,previousValue=''){
  focusTarget?.focus();
 }
 function skillRow(s){
+ const connections=ReaderConnections.count(s.id);
  return `<article class="skill-row" data-skill-row="${s.id}">
    <div><button class="skill-name" data-open="${s.id}" title="查看概览">${escapeHtml(s.displayName||s.name)}</button>
     <p class="entry-synopsis">${escapeHtml(s.summary)}</p></div>
-   <div class="row-meta">${tag(s.category)}<details class="entry-options"><summary>更多操作</summary>${personalTags(s)}${!active(s)?tag(visibility[s.visibility]):''}${s.explicitReferences?`<button class="text-button" data-open="${s.id}" data-open-tab="evidence">指向证据 · ${s.explicitReferences} 处</button>`:''}<button class="text-button" data-place-entry="${s.id}">放到画布</button></details></div>
+   <div class="row-meta">${tag(s.category)}<details class="entry-options"><summary>更多操作</summary>${personalTags(s)}${!active(s)?tag(visibility[s.visibility]):''}${connections?`<button class="text-button" data-open="${s.id}" data-open-tab="evidence">连接结构 · ${connections} 条</button>`:''}<button class="text-button" data-place-entry="${s.id}">放到画布</button></details></div>
   </article>`;
 }
 function unmatchedTags(){
@@ -273,24 +274,25 @@ function renderRelations(){
  let panel='<div class="hint">选择一个条目，查看它指向的目标与证据。</div>';
  if(chosen){
   const unique=new Map();for(const r of chosen.references.filter(explicit)){const k=(r.targetId||r.target)+'|'+r.kind;if(!unique.has(k))unique.set(k,r)}
-  panel=`<div class="rel-source"><h3>${escapeHtml(chosen.name)}</h3><p>${escapeHtml(chosen.summary)}</p><details class="entry-options"><summary>更多操作</summary>${personalTags(chosen)}<button data-open="${chosen.id}" data-open-tab="evidence">查看全部 ${chosen.explicitReferences} 处证据</button></details></div>${Disclosure.list('relation-targets',[...unique.values()],r=>edgeHtml(r,chosen),'',chosen.id)}`;
+  panel=`<div class="rel-source"><h3>${escapeHtml(chosen.name)}</h3><p>${escapeHtml(chosen.summary)}</p><details class="entry-options"><summary>更多操作</summary>${personalTags(chosen)}<button data-open="${chosen.id}" data-open-tab="evidence">打开连接结构</button></details></div>${Disclosure.list('relation-targets',[...unique.values()],r=>edgeHtml(r,chosen),'',chosen.id)}`;
  }
  $('view').innerHTML=`<div class="results-heading"><h2>主文件中的指向 <small> / ${owners.length} 个入口</small></h2></div><div class="rel-grid"><div class="rel-owners" aria-label="有明确指向的 Skills">${Disclosure.list('relation-owners',owners,ownerRow,'',[state.query,state.category,state.scope,state.relation].join('|'))}</div><div>${panel}</div></div>`;
 }
 
 let beforeReaderFocus=null;
-function openReader(id,tab='overview',line=null,push=true,modeOverride=null){
+function openReader(id,tab=null,line=null,push=true,modeOverride=null){
  const s=byId.get(id);if(!s){toast('本轮索引中未找到该主文件');return}
  if(state.reader&&push)state.readerHistory.push({id:state.reader,tab:state.readerTab,line:state.line,modeOverride:state.readerModeOverride});
  if(!$('overlay').hidden){}else beforeReaderFocus=document.activeElement;
- state.reader=id;state.readerTab=tab;state.readerModeOverride=modeOverride;state.line=line;
+ state.reader=id;state.readerTab=tab&&tab!=='overview'?tab:(s.entryType?'details':'evidence');state.readerModeOverride=modeOverride;state.line=line;
  $('readerTitle').textContent=s.displayName||s.name;$('readerPath').textContent=s.entryType?s.identifier:s.path;$('overlay').hidden=false;document.body.classList.add('modal-open');
  renderReader();$('closeReader').focus();
 }
 function closeReader(){
+ ReaderConnections.reset();
  state.reader=null;state.readerModeOverride=null;state.readerHistory=[];
  $('overlay').hidden=true;document.body.classList.remove('modal-open');
- $('readerContent').replaceChildren();$('readerTitle').textContent='';$('readerPath').textContent='';
+ $('readerContent').replaceChildren();$('readerOverview').replaceChildren();$('readerTitle').textContent='';$('readerPath').textContent='';
  const previous=beforeReaderFocus;
  let target=previous?.isConnected&&!previous.closest('[hidden]')?previous:null;
  if(!target&&previous?.dataset.open){
@@ -304,30 +306,32 @@ function closeReader(){
 }
 function renderReader(){
  const s=byId.get(state.reader);if(!s)return;
+ ReaderConnections.suspend();
  const isKb=s.entryType==='kb',isEnv=!!s.entryType&&!isKb;
  if((isEnv||isKb)&&state.readerTab==='evidence')state.readerTab='details';
- if((isEnv||(isKb&&s.resource==='library'))&&state.readerTab==='source')state.readerTab='overview';
+ if((isEnv||(isKb&&s.resource==='library'))&&state.readerTab==='source')state.readerTab='details';
  $('tabSource').hidden=isEnv||(isKb&&s.resource==='library');$('tabEvidence').hidden=!!s.entryType;
  $('downloadSource').hidden=$('readerMode').closest('label').hidden=!!s.entryType||state.readerTab!=='source';
- $('copyPath').hidden=$('readerPath').hidden=state.readerTab!=='details'&&state.readerTab!=='source';
+ $('copyPath').hidden=state.readerTab!=='details'&&state.readerTab!=='source';
+ $('readerPath').hidden=!!s.entryType||$('copyPath').hidden;
  $('readerEyebrow').textContent=isKb?'本地知识库':isEnv?entryTypeLabel(s)+' / 环境条目':'主文件阅读器';
  $('tabDetails').textContent=isKb?'资料来源':isEnv?'入口与来源':'状态与文件信息';
  $('copyPath').textContent=isKb?'复制来源':isEnv?'复制入口':'复制路径';
+ $('readerOverview').innerHTML=`<span class="reader-category">${escapeHtml(s.category||entryTypeLabel(s))}</span>
+  <p>${escapeHtml(s.summary||s.name)}</p>${s.status?`<span class="reader-overview-status">${escapeHtml(s.status)}</span>`:''}
+  ${isKb&&s.resource==='library'?`<button class="text-button" data-kb-browse="${s.id}">浏览 ${s.count} 篇资料</button>`:''}`;
  document.querySelectorAll('[data-reader-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.readerTab===state.readerTab)));
  if(isKb)$('tabSource').textContent='阅读正文';
  if(!s.entryType){
   const presentation=readerPresentation(s);
   $('readerMode').value=presentation.requested;
   $('tabSource').textContent=presentation.mode==='zh'?'SKILL.md 中文':presentation.mode==='bilingual'?'SKILL.md 双语':'SKILL.md 原文';
-  $('tabEvidence').textContent=`指向证据 (${s.explicitReferences})`;
+  $('tabEvidence').textContent=`连接结构 (${ReaderConnections.count(s.id)})`;
   updateDownloadAction(s,presentation);
  }
  $('tabTags').textContent=`我的标签 (${skillTags.get(s).length}/${AtlasTags.MAX_TAGS})`;
- if(state.readerTab==='overview'){
-  $('readerContent').innerHTML=`<section class="reader-panel entry-overview"><h3>${escapeHtml(s.category||entryTypeLabel(s))}</h3><p>${escapeHtml(s.summary||s.name)}</p>${s.status?`<p>${escapeHtml(s.status)}</p>`:''}${isKb&&s.resource==='library'?`<button data-kb-browse="${s.id}">浏览 ${s.count} 篇资料</button>`:''}</section>`;
- }
  if(state.readerTab==='source'){if(isKb)Knowledge.readText(s);else renderSource(s)}
- if(state.readerTab==='evidence')renderEvidence(s);
+ if(state.readerTab==='evidence')ReaderConnections.render(s);
  if(state.readerTab==='details'){if(isKb)Knowledge.details(s);else if(isEnv)renderEnvironmentDetails(s);else renderDetails(s)}
  if(state.readerTab==='tags')renderTagEditor(s);
  let back=$('backReader');if(!back){back=document.createElement('button');back.id='backReader';back.textContent='← 上个文件';back.onclick=()=>{const p=state.readerHistory.pop();if(p)openReader(p.id,p.tab,p.line,false,p.modeOverride)};document.querySelector('.reader-actions').prepend(back)}back.hidden=!state.readerHistory.length;
@@ -372,10 +376,6 @@ function renderSource(s){
  if(state.line)requestAnimationFrame(()=>jumpLine(state.line));
 }
 function jumpLine(n){const c=$('codeLines');if(!c)return;const line=c.querySelector(`[data-line="${n}"]`);if(!line)return;c.querySelectorAll('.highlight').forEach(el=>el.classList.remove('highlight'));line.classList.add('highlight');c.scrollTo({top:c.scrollTop+line.getBoundingClientRect().top-c.getBoundingClientRect().top-35,behavior:'instant'});state.line=n}
-function renderEvidence(s){
- const refs=s.references.filter(explicit),mentions=s.references.filter(r=>!explicit(r));
- $('readerContent').innerHTML=`<div class="reader-panel"><div class="hint">${s.workflow?'主文件中存在经核对的调用 / 组合，且至少一个目标为独立可见入口。':'当前没有满足「调用 / 组合独立入口」口径的编排标记。'}明确指向共 ${refs.length} 处，分别保留其关系类型。${s.references.some(r=>explicit(r)&&!r.targetId)?' 部分目标未在本轮索引中找到。':''}</div>${refs.length?Disclosure.list('evidence',refs,r=>edgeHtml(r,s),'',s.id):'<div class="empty"><h3>未标记明确指向</h3><p>这不影响查看或使用该 skill；不根据职责、脚本或库名推断依赖。</p></div>'}${mentions.length?`<details><summary>另外 ${mentions.length} 处仅提及 / 非指向记录</summary>${Disclosure.list('mentions',mentions,r=>edgeHtml(r,s),'',s.id)}</details>`:''}</div>`;
-}
 function companionDetails(s){
  const c=s.companions;
  if(!c)return '';
@@ -419,7 +419,7 @@ document.addEventListener('click',e=>{
  if(b.hasAttribute('data-remove-tag')){const s=byId.get(b.dataset.tagSkill);if(s)finishTagEdit(skillTags.remove(s,b.dataset.removeTag));return}
  if(b.dataset.view)setView(b.dataset.view==='canvas'?CanvasBoards.routeFor(state.canvasId):b.dataset.view);
  if(b.dataset.category){state[b.dataset.categoryType]=b.dataset.category;render();window.scrollTo({top:0,behavior:'instant'})}
- if(b.dataset.open)openReader(b.dataset.open,b.dataset.openTab||'overview');
+ if(b.dataset.open)openReader(b.dataset.open,b.dataset.openTab);
  if(b.dataset.placeEntry){setView(CanvasBoards.routeFor(state.canvasId));skillCanvas.addSkill(b.dataset.placeEntry)}
  if(b.dataset.readerTab){state.readerTab=b.dataset.readerTab;renderReader()}
  if(b.dataset.evidenceLine)openReader(b.dataset.owner,'source',Number(b.dataset.evidenceLine),state.reader!==b.dataset.owner,'original');

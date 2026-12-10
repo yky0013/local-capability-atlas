@@ -21,7 +21,7 @@ function check(name,ok){assert.ok(ok,name);checks.push(name);}
   check('unrelated views do not request local libraries or text',requests.length===0);
   check('large skill lists start with a small batch',await page.locator('[data-skill-row]').count()<=12);
   await page.locator('[data-skill-row] .skill-name').first().click();
-  check('the reader first shows an overview without source lines',await page.locator('#tabOverview').getAttribute('aria-selected')==='true'&&await page.locator('#codeLines').count()===0);
+  check('the reader header gives the overview without source lines',await page.locator('.reader-header #readerOverview').isVisible()&&await page.locator('#codeLines').count()===0);
   await page.locator('#tabSource').click();check('source is available on explicit request',await page.locator('.code-line').count()>0);await page.locator('#closeReader').click();
   await page.locator('#nav [data-view="knowledge"]').click();await page.getByRole('heading',{name:'还没有接入知识库'}).waitFor();
   await expand(page.locator('#kbConnectBox'));await page.locator('#kbChooseFolder').click();
@@ -39,8 +39,8 @@ function check(name,ok){assert.ok(ok,name);checks.push(name);}
   await page.locator('#kbMore').click();await page.waitForFunction(()=>document.querySelectorAll('.knowledge-row').length===24);
   await page.locator('#search').fill('独立重复');await page.waitForFunction(()=>document.querySelectorAll('.knowledge-row').length===12);
   await page.locator('.knowledge-row .skill-name').first().click();
-  check('full-text search exposes excerpts without fetching the full document',!requests.includes('read')&&(await page.locator('#readerContent').textContent()).includes('独立重复'));
-  await page.locator('#tabDetails').click();await page.waitForFunction(()=>document.querySelector('#kbOrigin')?.textContent.includes('note-00.md'));
+  check('full-text search exposes excerpts without fetching the full document',!requests.includes('read')&&(await page.locator('#readerOverview').textContent()).includes('独立重复'));
+  await page.locator('#tabDetails').click();await expand(page.locator('#kbOriginDisclosure'));await page.waitForFunction(()=>document.querySelector('#kbOrigin')?.textContent.includes('note-00.md'));
   check('original locations are disclosed on demand',requests.includes('source')&&!requests.includes('read'));
   await page.locator('#tabSource').click();await page.waitForFunction(()=>document.querySelector('#kbText')?.textContent.length===6000);
   await page.locator('#kbReadMore').click();await page.waitForFunction(()=>document.querySelector('#kbText')?.textContent.length>6000);

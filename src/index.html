@@ -6,7 +6,8 @@
 <title>本机能力图谱 · Skills / 插件 / MCP</title>
 <link rel="icon" type="image/x-icon" href="data:image/x-icon;base64,/*__ICON__*/">
 <style>/*__STYLE__*/
-/*__CANVAS_STYLE__*/</style>
+/*__CANVAS_STYLE__*/
+/*__READER_STYLE__*/</style>
 </head>
 <body>
 <!-- Assumptions: local offline catalogue; source snapshots are read-only; no installation changes.
@@ -111,8 +112,13 @@ Design motif: category → capability → source line → named target. Three lo
 </main>
 <div id="overlay" class="overlay" hidden>
   <section id="reader" class="reader" role="dialog" aria-modal="true" aria-labelledby="readerTitle">
-    <header class="reader-header"><div><p class="eyebrow" id="readerEyebrow">SOURCE READER / 主文件阅读器</p><h2 id="readerTitle"></h2><p id="readerPath" class="path"></p></div><button id="closeReader" class="close-button" aria-label="关闭阅读器">×</button></header>
-    <div class="reader-tabs" role="tablist"><button id="tabOverview" role="tab" data-reader-tab="overview">概览</button><button id="tabSource" role="tab" data-reader-tab="source">SKILL.md 阅读</button><button id="tabEvidence" role="tab" data-reader-tab="evidence">指向证据</button><button id="tabDetails" role="tab" data-reader-tab="details">状态与文件信息</button><button id="tabTags" role="tab" data-reader-tab="tags">我的标签 (0/5)</button><div class="reader-actions"><label class="reader-mode" for="readerMode">阅读<select id="readerMode" aria-label="SKILL.md 阅读语言"><option value="zh">中文</option><option value="original">原文</option><option value="bilingual">双语对照</option></select></label><button id="placeOnCanvas">放到画布</button><button id="copyPath">复制路径</button><button id="downloadSource">下载原文 ↓</button></div></div>
+    <header class="reader-header">
+      <div class="reader-intro"><p class="eyebrow" id="readerEyebrow">主文件阅读器</p><h2 id="readerTitle"></h2>
+        <section id="readerOverview" class="reader-overview" aria-label="概览"></section>
+      </div><button id="closeReader" class="close-button" aria-label="关闭阅读器">×</button>
+    </header>
+    <div class="reader-tabs" role="tablist"><button id="tabEvidence" role="tab" data-reader-tab="evidence">连接结构</button><button id="tabSource" role="tab" data-reader-tab="source">SKILL.md 阅读</button><button id="tabDetails" role="tab" data-reader-tab="details">状态与文件信息</button><button id="tabTags" role="tab" data-reader-tab="tags">我的标签 (0/5)</button><div class="reader-actions"><label class="reader-mode" for="readerMode">阅读<select id="readerMode" aria-label="SKILL.md 阅读语言"><option value="zh">中文</option><option value="original">原文</option><option value="bilingual">双语对照</option></select></label><button id="placeOnCanvas">放到画布</button><button id="copyPath">复制路径</button><button id="downloadSource">下载原文 ↓</button></div></div>
+    <p id="readerPath" class="path reader-file-path" hidden></p>
     <div id="readerContent" class="reader-content"></div>
   </section>
 </div>
@@ -123,6 +129,7 @@ Design motif: category → capability → source line → named target. Three lo
 <script>/*__KNOWLEDGE__*/</script>
 <script>/*__SKILL_TAGS__*/</script>
 <script>/*__CANVAS_BOARDS__*/</script>
+<script>/*__READER_CONNECTIONS__*/</script>
 <script>/*__SKILL_CANVAS__*/</script>
 <script>/*__ENVIRONMENT__*/</script>
 <script>/*__APP__*/</script>

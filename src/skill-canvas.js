@@ -274,6 +274,11 @@ function createSkillCanvas() {
   function saveCamera() { if (boardId && CanvasBoards.exists(boardId)) { try { sessionStorage.setItem(cameraKey(), JSON.stringify(camera)); } catch {} } }
   function paintCamera() {
     const {x, y, zoom} = camera;
+    const detail=zoom<0.5?'map':zoom<0.8?'compact':'full';
+    const detailChanged=stage.dataset.zoomDetail!==detail;
+    stage.dataset.zoomDetail=detail;
+    // CSS transforms also scale glyphs. Keep visible text at 9pt (12 CSS pixels).
+    stage.style.setProperty('--canvas-type-floor',detail==='map'?'12px':Math.max(12,Math.ceil(12000/zoom)/1000)+'px');
     nodesLayer.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
     $('canvasPathNotes').style.transform = nodesLayer.style.transform;
     edgesLayer.setAttribute('transform', `translate(${x} ${y}) scale(${zoom})`);
@@ -283,7 +288,21 @@ function createSkillCanvas() {
     $('canvasZoomValue').textContent = zoom < 0.01 ? '<1%' : Math.round(zoom * 100) + '%';
     $('canvasZoomIn').disabled = zoom >= maxZoom;
     $('canvasZoomOut').disabled = zoom <= minZoom;
+    if(detailChanged)renderContext();
   }
+  function zoomToNode(id){
+    const node=nodeById(id);if(!node)return;
+    camera={zoom:1,x:stage.clientWidth/2-node.x-width/2,y:stage.clientHeight/2-node.y-height/2};
+    paintCamera();saveCamera();nodeElement(id)?.focus({preventScroll:true});
+  }
+  function mapCaption(event){
+    if(stage.dataset.zoomDetail!=='map'||linkFrom||selectedEdge)return;
+    const el=event.target.closest('[data-canvas-node]'),node=el&&nodeById(el.dataset.canvasNode);
+    if(node)$('canvasHint').textContent=nodeName(node)+' · 点选或按 Enter 放大查看。';
+  }
+  stage.addEventListener('pointerover',mapCaption);
+  stage.addEventListener('focusin',mapCaption);
+  stage.addEventListener('pointerleave',()=>{if(store&&stage.dataset.zoomDetail==='map')renderContext();});
   function localPoint(event) {
     const rect = stage.getBoundingClientRect();
     return {x: event.clientX - rect.left - stage.clientLeft, y: event.clientY - rect.top - stage.clientTop};
@@ -352,18 +371,6 @@ function createSkillCanvas() {
     nodeElement(uid).focus({preventScroll: true});
   }
 
-  function edgePath(a, b, reciprocal) {
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const horizontal = Math.abs(dx) / width >= Math.abs(dy) / height;
-    const nx = horizontal ? Math.sign(dx) || 1 : 0, ny = horizontal ? 0 : Math.sign(dy) || 1;
-    const lane = reciprocal ? 10 : 0;
-    const sx = a.x + width / 2 + nx * (width / 2 + 2) - ny * lane;
-    const sy = a.y + height / 2 + ny * (height / 2 + 2) + nx * lane;
-    const tx = b.x + width / 2 - nx * (width / 2 + 3) - ny * lane;
-    const ty = b.y + height / 2 - ny * (height / 2 + 3) + nx * lane;
-    const bend = Math.max(12, Math.min(180, Math.abs(horizontal ? tx - sx : ty - sy) / 2));
-    return `M ${sx} ${sy} C ${sx + nx * bend} ${sy + ny * bend}, ${tx - nx * bend} ${ty - ny * bend}, ${tx} ${ty}`;
-  }
   function pathNotes(nodes, showFigures = onFigures()) {
     if (!showFigures) return [];
     const positions = new Map(nodes.map(n => [n.id, n]));
@@ -388,7 +395,7 @@ function createSkillCanvas() {
     }
     edgesLayer.innerHTML = edges.map(edge => {
       const a = positions.get(edge.from), b = positions.get(edge.to);
-      const d = edgePath(a, b, destinations.get(edge.to)?.has(edge.from));
+      const d = atlasConnectorPath(a, b, destinations.get(edge.to)?.has(edge.from), {width,height});
       return `<g class="canvas-edge" data-edge-from="${escapeHtml(edge.from)}" data-edge-to="${escapeHtml(edge.to)}" role="button" tabindex="0" aria-pressed="${edgeMatches(selectedEdge, edge)}" aria-label="${escapeHtml(nodeName(a) + ' → ' + nodeName(b))}">
         <path class="canvas-edge-hit" d="${d}"></path><path class="canvas-edge-line" d="${d}" marker-end="url(#canvasArrow)"></path></g>`;
     }).join('');
@@ -422,7 +429,7 @@ function createSkillCanvas() {
       $('canvasHint').textContent = nodeName(nodeById(selectedEdge.from)) + ' → ' + nodeName(nodeById(selectedEdge.to));
       action.textContent = '移除连线';
     } else {
-      $('canvasHint').textContent = onFigures() ? '箭头表示建议的绘图顺序。点选卡片，再点「详情」查看对应条目。' : '点选卡片可连线或查看详情，拖动空白处平移，滚轮缩放。';
+      $('canvasHint').textContent = stage.dataset.zoomDetail==='map'?'全图视图 · 点选卡片或按 Enter 放大查看。':onFigures() ? '箭头表示建议的绘图顺序。点选卡片，再点「详情」查看对应条目。' : '点选卡片可连线或查看详情，拖动空白处平移，滚轮缩放。';
     }
   }
   function renderBoard() {
@@ -505,6 +512,7 @@ function createSkillCanvas() {
     stage.classList.remove('is-dragging');
     if (!ended.nodeId) { saveCamera(); return; }
     nodeElement(ended.nodeId)?.classList.remove('is-dragging');
+    if(commit&&!ended.moved&&event?.type==='pointerup'&&stage.dataset.zoomDetail==='map'){zoomToNode(ended.nodeId);return;}
     if (commit && ended.moved) {
       const {x, y} = ended.position;
       store.edit(board => {
@@ -558,6 +566,7 @@ function createSkillCanvas() {
     if (!node) return;
     const id = node.dataset.canvasNode;
     if (event.key === 'Enter' && linkFrom) { event.preventDefault(); chooseLink(id); return; }
+    if (event.key === 'Enter' && stage.dataset.zoomDetail==='map') { event.preventDefault(); zoomToNode(id); return; }
     const delta = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[event.key];
     if (!delta) return;
     event.preventDefault();
