@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="paper">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>本机能力图谱 · Skills / 插件 / MCP</title>
+<link rel="icon" type="image/x-icon" href="data:image/x-icon;base64,/*__ICON__*/">
+<style>/*__STYLE__*/
+/*__CANVAS_STYLE__*/</style>
+</head>
+<body>
+<!-- Assumptions: local offline catalogue; source snapshots are read-only; no installation changes.
+Design motif: category → capability → source line → named target. Three local reading themes. -->
+<a class="skip" href="#main">跳到内容</a>
+<aside class="sidebar" aria-label="主导航">
+  <a class="brand" href="#skills"><span class="brand-mark">索</span><span>能力图谱<small>LOCAL CAPABILITY ATLAS</small></span></a>
+  <nav id="nav"></nav>
+  <div class="category-block"><div class="nav-label">按用途浏览 <button class="text-button" id="clearCategory">全部</button></div><div id="categories"></div></div>
+  <section id="canvasLibrary" class="canvas-library" aria-labelledby="canvasLibraryTitle" hidden>
+    <div class="canvas-library-title"><h2 id="canvasLibraryTitle">能力库</h2><span id="canvasLibraryCount"></span></div>
+    <div class="canvas-entry-types" id="canvasEntryTypes" role="group" aria-label="条目类型"><button type="button" data-entry-kind="skill" aria-pressed="true">Skill</button><button type="button" data-entry-kind="cli" aria-pressed="false">CLI</button><button type="button" data-entry-kind="api" aria-pressed="false">API</button><button type="button" data-entry-kind="all" aria-pressed="false">全部</button></div>
+    <input type="search" id="canvasSearch" aria-label="搜索画布能力库" placeholder="搜索名称、接口或标签…" autocomplete="off">
+    <details id="canvasTagMenu">
+      <summary><span>按标签筛选</span><strong id="canvasTagSelection">全部</strong></summary>
+      <div id="canvasTagOptions" class="canvas-tag-options"></div>
+    </details>
+    <div id="canvasChoices" class="canvas-choices" aria-label="可添加的条目"></div>
+  </section>
+</aside>
+<main id="main" tabindex="-1">
+  <header class="topbar">
+    <h1 id="pageTitle">Skills</h1>
+    <details class="preferences" id="readingSettings">
+      <summary>阅读设置</summary>
+      <div class="preference-options"><label for="theme">主题</label><select id="theme"><option value="paper">白板</option><option value="blueprint">工程纸</option><option value="night">夜读</option></select><button id="density" class="quiet-button" aria-pressed="false">紧凑行距</button></div>
+    </details>
+  </header>
+  <section id="autoUpdateBar" class="auto-update-bar" aria-label="自动更新"><span id="autoUpdateText" role="status" aria-live="polite">正在连接本机更新助手…</span><button id="applyAtlasUpdate" class="quiet-button" hidden>载入更新</button><button id="checkAtlasUpdate" class="text-button">检查更新</button></section>
+  <section class="workspace">
+    <div class="toolbar">
+      <label class="searchbox"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索名称、用途或标签…" autocomplete="off" aria-label="搜索目录"><kbd>/</kbd></label>
+      <button id="showTagged" class="tag-shortcut" data-view="tags">我的标签 <span id="taggedCount"></span></button>
+    </div>
+    <select id="categorySelect" class="category-select" aria-label="用途分类"></select>
+    <details id="advancedFilters" class="advanced-filters">
+      <summary>高级筛选 <span id="activeFilters" hidden></span></summary>
+      <div class="filter-options">
+        <label>入口状态<select id="scope"><option value="active">当前入口</option><option value="session">本次会话</option><option value="host">仅主程序发现</option><option value="disabled">已禁用</option><option value="disk">仅磁盘副本</option><option value="reference">参考归档</option><option value="all">全部原文</option></select></label>
+        <label>指向标记<select id="relationFilter"><option value="all">全部标记</option><option value="explicit">有明确指向</option><option value="workflow">有调用 / 组合</option><option value="unresolved">指向目标未找到</option><option value="none">无明确指向</option></select></label>
+        <label class="fulltext-toggle"><input type="checkbox" id="fulltext"> 检索原文与中文</label>
+      </div>
+    </details>
+    <div id="view"></div>
+    <section id="canvasWorkspace" aria-label="技能组合编辑区" hidden>
+      <header class="canvas-bar">
+        <div class="canvas-board-picker">
+          <label for="canvasBoardSelect">画布</label><select id="canvasBoardSelect" aria-label="切换画布"></select>
+          <button type="button" id="canvasBoardNew">＋ 新建画布</button><button type="button" id="canvasBoardRename">重命名</button><button type="button" id="canvasBoardDelete">删除画布</button>
+        </div>
+        <div class="canvas-view-tools" id="canvasViewTools">
+          <span class="canvas-counts" id="canvasCounts" aria-live="polite"></span>
+          <div class="canvas-zoom"><button type="button" id="canvasZoomOut" aria-label="缩小画布">−</button><output id="canvasZoomValue" aria-label="当前缩放">100%</output><button type="button" id="canvasZoomIn" aria-label="放大画布">+</button></div>
+          <button type="button" id="canvasFit" title="让所有技能同时可见">适应画布</button>
+        </div>
+      </header>
+      <form id="canvasBoardForm" class="canvas-board-form" autocomplete="off" novalidate hidden>
+        <label id="canvasBoardNameLabel" for="canvasBoardName">画布名称</label>
+        <input id="canvasBoardName" type="text" required aria-describedby="canvasBoardFeedback">
+        <button type="submit" id="canvasBoardSubmit">保存名称</button><button type="button" id="canvasBoardCancel">取消</button>
+        <span id="canvasBoardFeedback" role="status"></span>
+      </form>
+      <div class="canvas-no-boards" id="canvasNoBoards" hidden><h2>还没有画布</h2><p>点击「新建画布」，开始组合技能。</p></div>
+      <div id="canvasStage" class="canvas-stage" role="region" aria-label="技能画布" tabindex="0">
+        <svg id="canvasWires" aria-label="组合连线" width="100%" height="100%">
+          <defs><marker id="canvasArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M0 0 L10 5 L0 10 Z"></path></marker></defs>
+          <g id="canvasEdges"></g>
+        </svg>
+        <div id="canvasPathNotes"></div>
+        <div id="canvasNodes"></div>
+        <div id="canvasEmpty" class="canvas-empty">
+          <span class="canvas-empty-mark" aria-hidden="true">+</span>
+          <h2>把第一个条目放到画布上</h2>
+          <p>从能力库拖入 Skill、CLI 或 API，也可以点击条目旁的「+」。</p>
+        </div>
+      </div>
+      <footer class="canvas-footer" id="canvasFooter">
+        <div><span id="canvasHint" role="status"></span><button type="button" class="text-button" id="canvasContextAction" hidden></button></div>
+        <span id="canvasSaveStatus" role="status"></span>
+      </footer>
+      <dialog id="canvasDeleteDialog" aria-labelledby="canvasDeleteTitle" aria-describedby="canvasDeleteDetails">
+        <h2 id="canvasDeleteTitle">删除这张画布？</h2>
+        <p id="canvasDeleteDetails"></p><p id="canvasDeleteFeedback" role="status"></p>
+        <div class="canvas-delete-actions"><button type="button" id="canvasDeleteCancel" autofocus>取消</button><button type="button" id="canvasDeleteConfirm">确认删除</button></div>
+      </dialog>
+    </section>
+  </section>
+  <footer class="page-footer">
+    <details id="snapshotDetails"><summary>快照与采集信息</summary><p id="snapshotTime"></p><p id="snapshotSources"></p><section id="stats" class="stats" aria-label="本次盘点统计"></section></details>
+    <button id="exportIndex" class="text-button">导出分类清单 ↓</button>
+  </footer>
+</main>
+<div id="overlay" class="overlay" hidden>
+  <section id="reader" class="reader" role="dialog" aria-modal="true" aria-labelledby="readerTitle">
+    <header class="reader-header"><div><p class="eyebrow" id="readerEyebrow">SOURCE READER / 主文件阅读器</p><h2 id="readerTitle"></h2><p id="readerPath" class="path"></p></div><button id="closeReader" class="close-button" aria-label="关闭阅读器">×</button></header>
+    <div class="reader-tabs" role="tablist"><button id="tabSource" role="tab" data-reader-tab="source">SKILL.md 阅读</button><button id="tabEvidence" role="tab" data-reader-tab="evidence">指向证据</button><button id="tabDetails" role="tab" data-reader-tab="details">状态与文件信息</button><button id="tabTags" role="tab" data-reader-tab="tags">我的标签 (0/5)</button><div class="reader-actions"><label class="reader-mode" for="readerMode">阅读<select id="readerMode" aria-label="SKILL.md 阅读语言"><option value="zh">中文</option><option value="original">原文</option><option value="bilingual">双语对照</option></select></label><button id="placeOnCanvas">放到画布</button><button id="copyPath">复制路径</button><button id="downloadSource">下载原文 ↓</button></div></div>
+    <div id="readerContent" class="reader-content"></div>
+  </section>
+</div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script id="atlas-data" type="application/json">/*__DATA__*/</script>
+<script>/*__SKILL_TAGS__*/</script>
+<script>/*__CANVAS_BOARDS__*/</script>
+<script>/*__SKILL_CANVAS__*/</script>
+<script>/*__ENVIRONMENT__*/</script>
+<script>/*__APP__*/</script>
+<script id="atlas-auto-config" type="application/json">/*__AUTO_CONFIG__*/</script>
+<script>/*__AUTO_UPDATE__*/</script>
+</body></html>
