@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
-const {chromium} = require('C:/Users/yky/.codex/skill-runtimes/huashu-design-node-20261101/node_modules/playwright');
+const {chromium,showAll,expand,showManage}=require('./browser_support.cjs');
 const root = path.resolve(__dirname,'..'), out = process.env.ATLAS_QA_OUT || __dirname;
 const atlas = JSON.parse(fs.readFileSync(path.join(root,'data/atlas.json'),'utf8')), env = atlas.environment;
 const url = pathToFileURL(path.join(root,'打开分类网页.html')).href;
@@ -41,26 +41,26 @@ async function move(page,id,x,y){
   try{
     const ctx=await browser.newContext({viewport:{width:1450,height:950},acceptDownloads:true});await ctx.route(/^https?:/,r=>r.abort());
     const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(url+'#cli');await page.waitForFunction(()=>window.__atlasReady);
-    check('CLI URL displays every discovered command',await page.locator('[data-environment-id]').count()===env.cli.length);
+    await showAll(page,'cli');check('CLI URL displays every discovered command',await page.locator('[data-environment-id]').count()===env.cli.length);
     await page.locator('#search').fill('comsolbatch');
     const cliRow=page.locator(`[data-environment-id="${cli.id}"]`);
     await cliRow.locator('.skill-name').click();
-    check('command reader shows installation path, evidence, status and no skill-only controls', (await page.locator('#readerContent').innerText()).includes('comsolbatch.exe')&&await page.locator('#tabSource').isHidden()&&await page.locator('#downloadSource').isHidden()&&await page.locator('#copyPath').textContent()==='复制入口');
-    await addTag(page,tagName);await page.locator('#closeReader').click();await cliRow.locator('[data-place-entry]').click();await count(page,1);
+    await page.locator('#tabDetails').click();await expand(page.locator('#readerContent .reader-disclosure'));check('command reader shows installation path, evidence, status and no skill-only controls', (await page.locator('#readerContent').innerText()).includes('comsolbatch.exe')&&await page.locator('#tabSource').isHidden()&&await page.locator('#downloadSource').isHidden()&&await page.locator('#copyPath').textContent()==='复制入口');
+    await addTag(page,tagName);await page.locator('#closeReader').click();await expand(cliRow.locator('.entry-options'));await cliRow.locator('[data-place-entry]').click();await count(page,1);
     check('a CLI can be placed from the index on an existing board', (await stored(page)).nodes[0].entryType==='cli');
     await openIndex(page,'api');
-    check('API URL displays every registered interface',await page.locator('[data-environment-id]').count()===env.api.length);
-    await page.locator('[data-category="HTTP 服务"]').click();
-    check('API category filter selects only HTTP services',await page.locator('[data-environment-id]').count()===env.api.filter(e=>e.category==='HTTP 服务').length);
-    await page.locator(`[data-open="${other.id}"]`).first().click();
-    check('local service details show the recorded HTTP address and its verification level', (await page.locator('#readerContent').innerText()).includes('http://127.0.0.1:23119/api/')&&(await page.locator('#readerContent').innerText()).includes(other.status));
+    await showAll(page,'api');check('API URL displays every registered interface',await page.locator('[data-environment-id]').count()===env.api.length);
+    await expand(page.locator('#categoryBrowser'));await page.locator('[data-category="HTTP 服务"]').click();
+    await showAll(page,'api');check('API category filter selects only HTTP services',await page.locator('[data-environment-id]').count()===env.api.filter(e=>e.category==='HTTP 服务').length);
+    await showAll(page,'api');await page.locator(`[data-open="${other.id}"]`).first().click();
+    await page.locator('#tabDetails').click();await expand(page.locator('#readerContent .reader-disclosure'));check('local service details show the recorded HTTP address and its verification level', (await page.locator('#readerContent').innerText()).includes('http://127.0.0.1:23119/api/')&&(await page.locator('#readerContent').innerText()).includes(other.status));
     await page.locator('#closeReader').click();await page.locator('#clearCategory').click();
     const method=env.api.find(e=>e.identity==='method/mcp__comsol_docs__get_source');
     await page.locator('#search').fill(method.identifier);await page.locator(`[data-environment-id="${method.id}"] .skill-name`).click();
-    check('session interfaces show the original observation time and full method identifier', (await page.locator('#readerContent').innerText()).includes(env.methodsObservedAt)&&(await page.locator('#readerContent').innerText()).includes(method.identifier));
+    await page.locator('#tabDetails').click();await expand(page.locator('#readerContent .reader-disclosure'));check('session interfaces show the original observation time and full method identifier', (await page.locator('#readerContent').innerText()).includes(env.methodsObservedAt)&&(await page.locator('#readerContent').innerText()).includes(method.identifier));
     await page.locator('#closeReader').click();await page.locator('#search').fill('matplotlib');
     await page.locator(`[data-environment-id="${api.id}"] .skill-name`).click();
-    check('Python API is tied to installed module metadata', (await page.locator('#readerContent').innerText()).includes('import matplotlib')&&(await page.locator('#readerContent').innerText()).includes('site-packages'));
+    await page.locator('#tabDetails').click();await expand(page.locator('#readerContent .reader-disclosure'));check('Python API is tied to installed module metadata', (await page.locator('#readerContent').innerText()).includes('import matplotlib')&&(await page.locator('#readerContent').innerText()).includes('site-packages'));
     await addTag(page,tagName);await page.locator('#placeOnCanvas').click();await count(page,2);
     await page.locator('#canvasSearch').fill(skill.name);
     await page.locator(`[data-add-skill="${skill.id}"]`).click();await count(page,3);
@@ -72,7 +72,7 @@ async function move(page,id,x,y){
     await page.locator('#canvasSearch').fill('');
     for(const [kind,items] of [['cli',env.cli],['api',env.api],['all',[...atlas.skills,...env.cli,...env.api]]]){
       await page.locator(`[data-entry-kind="${kind}"]`).click();
-      check('palette enumerates '+kind,await options(page).count()===items.length);
+      await showAll(page,'palette');check('palette enumerates '+kind,await options(page).count()===items.length);
     }
     await page.locator('#canvasTagMenu summary').click();await page.locator(`[data-canvas-filter="tag:${tagName}"]`).click();
     check('a shared tag selects entries of all three kinds',await options(page).count()===3);
@@ -82,7 +82,7 @@ async function move(page,id,x,y){
     await page.locator('[data-entry-kind="api"]').click();await page.locator('#canvasSearch').fill(other.name);
     await page.locator(`[data-canvas-skill="${other.id}"]`).dragTo(page.locator('#canvasStage'),{sourcePosition:{x:4,y:5},targetPosition:{x:135,y:55}});await count(page,4);
     check('API cards also support native drag from the palette',(await stored(page)).nodes.at(-1).skillId===other.id);
-    await page.locator('#canvasBoardDelete').click();
+    await showManage(page); await page.locator('#canvasBoardDelete').click();
     check('delete confirmation counts mixed cards', (await page.locator('#canvasDeleteDetails').textContent()).includes('4 张卡片和 2 条连线'));
     await page.locator('#canvasDeleteCancel').click();
     await openIndex(page,'skills');await page.locator('#showTagged').click();

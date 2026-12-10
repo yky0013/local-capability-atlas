@@ -107,6 +107,7 @@ const CanvasBoards = (function() {
       if (!activeId) options.unshift(new Option(all.size ? '选择画布' : '暂无画布', ''));
       select.replaceChildren(...options); select.value = activeId || ''; select.disabled = !all.size;
       $('canvasBoardRename').disabled = $('canvasBoardDelete').disabled = !activeId;
+      $('canvasBoardManage').hidden = !activeId;
       const name = all.get(activeId) || '组合画布';
       select.title = name;
       $('pageTitle').textContent = name;
@@ -116,7 +117,7 @@ const CanvasBoards = (function() {
     }
 
     function closeForm(restoreFocus = false) {
-      const trigger = mode === 'create' ? $('canvasBoardNew') : $('canvasBoardRename');
+      const trigger = mode === 'create' ? $('canvasBoardNew') : $('canvasBoardManage').querySelector('summary');
       editVersion++;
       mode = null; composing = false; afterCreate = null; form.hidden = true;
       input.removeAttribute('aria-invalid'); feedback.textContent = '';
@@ -124,6 +125,7 @@ const CanvasBoards = (function() {
     }
 
     function editName(action, onCreated = null) {
+      $('canvasBoardManage').open=false;
       editVersion++;
       mode = action; composing = false;
       afterCreate = onCreated;
@@ -147,6 +149,7 @@ const CanvasBoards = (function() {
     $('canvasBoardCancel').onclick = () => { closeForm(true); update(); };
     $('canvasBoardDelete').onclick = () => {
       if (!activeId) return;
+      $('canvasBoardManage').open=false;
       closeForm(); intent = {id: activeId};
       $('canvasDeleteFeedback').textContent = ''; confirmButton.disabled = false;
       describeDeletion(); dialog.showModal(); $('canvasDeleteCancel').focus();

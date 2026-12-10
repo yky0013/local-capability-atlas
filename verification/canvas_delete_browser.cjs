@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
-const {chromium} = require('C:/Users/yky/.codex/skill-runtimes/huashu-design-node-20261101/node_modules/playwright');
+const {chromium,showAll,showManage}=require('./browser_support.cjs');
 const root = path.resolve(__dirname, '..'), url = pathToFileURL(path.join(root, '打开分类网页.html')).href;
 const out = process.env.ATLAS_QA_OUT || __dirname, base = 'capability-atlas-skill-canvas';
 const keyFor = id => base + (id === 'personal' ? '' : '-' + id) + '-v1';
@@ -12,7 +12,7 @@ const ready = p => p.waitForFunction(() => window.__atlasReady);
 const checks = [], errors = [];
 function check(name, result) { assert.ok(result, name); checks.push(name); }
 async function openDelete(p) {
-  await p.locator('#canvasBoardDelete').click();
+  await showManage(p); await p.locator('#canvasBoardDelete').click();
   await p.locator('#canvasDeleteDialog[open]').waitFor();
 }
 async function confirmDelete(p) {
@@ -20,6 +20,7 @@ async function confirmDelete(p) {
   await p.locator('#canvasDeleteDialog').waitFor({state: 'hidden'});
 }
 async function add(p, skill, total) {
+  await showAll(p,'palette');
   await p.locator(`[data-add-skill="${skill}"]`).click();
   await p.waitForFunction(n => document.querySelectorAll('[data-canvas-node]').length === n, total);
 }
@@ -69,7 +70,7 @@ async function release(p, key) {
     await holdLock(page, key);
     await openDelete(page); await page.locator('#canvasDeleteConfirm').click();
     await other.locator('[data-canvas-node]').first().focus(); await other.keyboard.press('ArrowRight');
-    await other.locator('#canvasBoardRename').click(); await other.locator('#canvasBoardName').fill('过期编辑'); await other.locator('#canvasBoardSubmit').click();
+    await showManage(other); await other.locator('#canvasBoardRename').click(); await other.locator('#canvasBoardName').fill('过期编辑'); await other.locator('#canvasBoardSubmit').click();
     await release(page, key);
     await Promise.all([page, other].map(p => p.waitForFunction(() => state.canvasId === 'personal' && !document.getElementById('canvasDeleteDialog').open)));
     check('confirmed deletion removes only the target layout, leaving other cards and tags intact', await raw(page, key) === null && await raw(page, nameKey(id)) === '' && await raw(page, keyFor('personal')) === personal && await raw(page, 'capability-atlas-skill-tags-v1') === tags);
@@ -87,7 +88,7 @@ async function release(p, key) {
     check('deleting the last board produces a usable empty state in all windows', await page.locator('#canvasBoardSelect').isDisabled() && await page.locator('#canvasBoardRename').isDisabled() && await page.locator('#canvasBoardDelete').isDisabled() && await page.locator('#canvasBoardNew').isEnabled() && await page.locator('#canvasStage').isHidden());
     await page.reload(); await ready(page); await page.goto(url + '#canvas/research-figures'); await page.waitForURL(/#canvas$/);
     check('a reload and the old example link do not regenerate either built-in board', await page.locator('#canvasNoBoards').isVisible() && await page.locator('[data-canvas-node]').count() === 0 && await raw(page, nameKey('research-figures')) === '');
-    await page.locator('#nav [data-view="skills"]').click(); await page.locator(`[data-skill-row="${ids[0]}"] .skill-name`).click();
+    await page.locator('#nav [data-view="skills"]').click(); await showAll(page,'skills'); await page.locator(`[data-skill-row="${ids[0]}"] .skill-name`).click();
     await page.locator('#placeOnCanvas').click(); await page.locator('#canvasBoardForm').waitFor();
     await page.locator('#canvasBoardName').fill('新的研究画布'); await page.locator('#canvasBoardSubmit').click();
     await page.waitForFunction(() => document.querySelectorAll('[data-canvas-node]').length === 1);

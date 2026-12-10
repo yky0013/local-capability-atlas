@@ -1,4 +1,4 @@
-const {chromium}=require('C:/Users/yky/.codex/skill-runtimes/huashu-design-node-20261101/node_modules/playwright');
+const {chromium,showAll,expand}=require('./browser_support.cjs');
 const fs=require('fs'),path=require('path'),assert=require('node:assert/strict'),{pathToFileURL}=require('url');
 const R=path.resolve(__dirname,'..'),OUT=process.env.ATLAS_QA_OUT||path.join(R,'updates/20261110-tags');
 const A=JSON.parse(fs.readFileSync(path.join(R,'data/atlas.json'),'utf8'));
@@ -12,9 +12,9 @@ function check(name,ok){checks.push({name,passed:!!ok});assert.ok(ok,name)}
  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
  try{
   await page.goto(url);await page.waitForFunction(()=>window.__atlasReady);
-  await page.locator(`[data-owner-select="${skill.id}"]`).click();
+  await showAll(page,'relation-owners');await page.locator(`[data-owner-select="${skill.id}"]`).click();
   check('relations offers tag editing',await page.locator('.rel-source [data-open-tab="tags"]').count()===1);
-  await page.locator('.rel-source [data-open-tab="tags"]').click();
+  await expand(page.locator('.rel-source .entry-options'));await page.locator('.rel-source [data-open-tab="tags"]').click();
   check('empty editor and zero count',await page.locator('#tagCount').textContent()==='0 / 5');
   await page.locator('#newSkillTag').fill('   ');await page.locator('#addSkillTag').click();
   check('blank tag is rejected',(await page.locator('#tagFeedback').textContent()).includes('输入'));
@@ -30,7 +30,7 @@ function check(name,ok){checks.push({name,passed:!!ok});assert.ok(ok,name)}
   check('sixth tag rejected below the UI',await page.evaluate(id=>skillTags.add(byId.get(id),'第六个').reason,skill.id)==='limit');
   await page.screenshot({path:path.join(OUT,'tags-desktop.png')});
   await page.reload();await page.waitForFunction(()=>window.__atlasReady);
-  await page.locator(`[data-owner-select="${skill.id}"]`).click();await page.locator('.rel-source [data-open-tab="tags"]').click();
+  await showAll(page,'relation-owners');await page.locator(`[data-owner-select="${skill.id}"]`).click();await expand(page.locator('.rel-source .entry-options'));await page.locator('.rel-source [data-open-tab="tags"]').click();
   check('reload preserves five tags',await page.locator('.tag-editor .personal-tag-text').count()===5);
   await page.getByRole('button',{name:'删除标签 常用工具',exact:true}).click();
   check('delete immediately frees one slot',await page.locator('#tagCount').textContent()==='4 / 5'&&await page.locator('#newSkillTag').isEnabled());
@@ -40,7 +40,7 @@ function check(name,ok){checks.push({name,passed:!!ok});assert.ok(ok,name)}
   await page.locator('#closeReader').click();
   check('closing after an edit restores keyboard focus',await page.evaluate(()=>document.activeElement?.dataset.openTab==='tags'||document.activeElement?.id==='search'));
   await page.locator('#nav [data-view="skills"]').click();
-  check('every visible skill has its own editor',await page.locator('.skill-row [data-open-tab="tags"]').count()===A.summary.activeSkills);
+  await showAll(page,'skills');check('every visible skill has its own editor',await page.locator('.skill-row [data-open-tab="tags"]').count()===A.summary.activeSkills);
   await page.locator('#search').fill('随手记');await page.waitForTimeout(150);
   check('existing search includes personal tags',await page.locator('[data-skill-row]').count()===1&&await page.locator(`[data-skill-row="${skill.id}"]`).count()===1);
   await page.screenshot({path:path.join(OUT,'tags-search.png')});
@@ -63,7 +63,7 @@ function check(name,ok){checks.push({name,passed:!!ok});assert.ok(ok,name)}
   check('unmatched tags are searchable',await page.locator('#unmatchedTags summary').isVisible()&&await page.locator('[data-skill-row]').count()===0);
   const blocked=await browser.newContext();await blocked.addInitScript(()=>{Storage.prototype.setItem=function(){throw new DOMException('blocked','QuotaExceededError')}});
   await blocked.route(/^https?:/,route=>route.abort());
-  const failure=await blocked.newPage();await failure.goto(url);await failure.waitForFunction(()=>window.__atlasReady);await failure.locator('.rel-source [data-open-tab="tags"]').click();
+  const failure=await blocked.newPage();await failure.goto(url);await failure.waitForFunction(()=>window.__atlasReady);await failure.locator('.rel-owner').first().click();await expand(failure.locator('.rel-source .entry-options'));await failure.locator('.rel-source [data-open-tab="tags"]').click();
   await failure.locator('#newSkillTag').fill('无法保存');await failure.locator('#addSkillTag').click();
   check('storage failure is visible and not reported as saved',(await failure.locator('#tagFeedback').textContent()).includes('未能保存')&&await failure.locator('#tagCount').textContent()==='0 / 5');
   await blocked.close();

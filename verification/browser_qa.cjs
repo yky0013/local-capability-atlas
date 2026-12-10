@@ -1,4 +1,4 @@
-const {chromium}=require('C:/Users/yky/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const {chromium,showAll,expand}=require('./browser_support.cjs');
 const fs=require('fs');const path=require('path');const {pathToFileURL}=require('url');
 const R=path.resolve(__dirname,'..'), A=JSON.parse(fs.readFileSync(path.join(R,'data/atlas.json'),'utf8'));
 const OUT=process.env.ATLAS_QA_OUT||__dirname;
@@ -6,11 +6,13 @@ const url=pathToFileURL(path.join(R,'打开分类网页.html')).href;
 const active=s=>['host','session'].includes(s.visibility);
 const checks=[],errors=[],external=[];const check=(name,ok,detail)=>{checks.push({name,passed:!!ok,detail});if(!ok)console.log('FAIL',name,detail||'')};
 (async()=>{
- const browser=await chromium.launch({headless:true,executablePath:'C:/Users/yky/AppData/Local/ms-playwright/chromium-1217/chrome-win64/chrome.exe'});
+ const browser=await chromium.launch({headless:true});
  const context=await browser.newContext({viewport:{width:1440,height:1000},deviceScaleFactor:1,acceptDownloads:true});
  await context.route(/^https?:/,route=>route.abort());
  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:/.test(r.url())&&new URL(r.url()).hostname!=='127.0.0.1')external.push(r.url())});
  await page.goto(url+'#relations');await page.waitForFunction(()=>window.__atlasReady);
+ check('relations initially defers target details',await page.locator('.rel-owner').count()<=12&&await page.locator('.rel-source').count()===0);
+ await showAll(page,'relation-owners');
  check('fixed relations URL opens relation directory',await page.locator('.rel-owner').count()===A.summary.explicitReferenceSkills);
  check('catalogue scan date in document title',(await page.title()).includes(A.capturedAt.slice(0,10)));
  check('repair page was removed',await page.locator('#nav [data-view="checks"]').count()===0&&await page.evaluate(()=>!('repairs' in A)));
@@ -18,14 +20,14 @@ const checks=[],errors=[],external=[];const check=(name,ok,detail)=>{checks.push
  check('relation evidence is initially closed',!await page.locator('.edge [data-evidence-line]').first().isVisible());
  await page.screenshot({path:path.join(OUT,'relations.png')});
  await page.locator('#nav [data-view="skills"]').click();
- check('default current-entry count',await page.locator('[data-skill-row]').count()===A.summary.activeSkills);
+ await showAll(page,'skills');check('default current-entry count',await page.locator('[data-skill-row]').count()===A.summary.activeSkills);
  await page.screenshot({path:path.join(OUT,'desktop.png')});
- await page.locator('[data-category="COMSOL 与多物理场"]').click();check('purpose category filter',await page.locator('[data-skill-row]').count()===A.skills.filter(s=>active(s)&&s.category==='COMSOL 与多物理场').length);
+ await expand(page.locator('#categoryBrowser'));await page.locator('[data-category="COMSOL 与多物理场"]').click();await showAll(page,'skills');check('purpose category filter',await page.locator('[data-skill-row]').count()===A.skills.filter(s=>active(s)&&s.category==='COMSOL 与多物理场').length);
  await page.locator('#clearCategory').click();await page.locator('#search').fill('huashu-design');await page.waitForTimeout(180);
  check('skill name search',await page.locator('[data-skill-row]').count()===1);
  const hu=A.skills.find(s=>s.folder==='huashu-design'&&active(s));
  await page.locator(`[data-open="${hu.id}"]`).first().click();check('source reader opens',await page.locator('#overlay').isVisible());
- await page.locator('#readerMode').selectOption('original');
+ await page.locator('#tabSource').click();await page.locator('#readerMode').selectOption('original');
  check('full source lines preserved',await page.locator('#codeLines .code-line').count()===hu.lineCount);
  await page.locator('#tabDetails').click();
  const companions=page.locator('#readerContent').getByText('配套文件齐全',{exact:true});
@@ -36,6 +38,7 @@ const checks=[],errors=[],external=[];const check=(name,ok,detail)=>{checks.push
  await page.locator('#sourceFind').fill('huashu-gpt-image');check('in-file search matches',await page.locator('.code-line.match').count()>=3);
  await page.locator('#findNext').click();check('next source match',/2 \/ /.test(await page.locator('#sourceMatches').textContent()));
  await page.locator('#tabEvidence').click();check('missing named target visible',await page.locator('#readerContent').getByText('目标未找到',{exact:true}).count()>=1);
+ await page.locator('#readerContent .edge-evidence > summary').first().click();
  const evidence=page.locator('#readerContent [data-evidence-line]:visible').first(),evidenceLine=await evidence.getAttribute('data-evidence-line');
  await evidence.click();check('evidence navigation highlights correct line',await page.locator('.code-line.highlight').getAttribute('data-line')===evidenceLine);
  await page.screenshot({path:path.join(OUT,'source-reader.png')});
@@ -45,24 +48,25 @@ const checks=[],errors=[],external=[];const check=(name,ok,detail)=>{checks.push
  await page.locator('#search').fill('no-such-capability-xyz');await page.waitForTimeout(180);check('empty result state',await page.locator('.empty').count()===1);
  await page.locator('[data-reset]').click();
  await page.locator('#advancedFilters summary').click();
- for(const scope of ['session','host','disabled','disk','reference','all']){await page.locator('#scope').selectOption(scope);check('scope '+scope,await page.locator('[data-skill-row]').count()===(scope==='all'?A.skills.length:A.skills.filter(s=>s.visibility===scope).length))}
- await page.locator('#scope').selectOption('active');await page.locator('#relationFilter').selectOption('explicit');check('explicit-reference filter',await page.locator('[data-skill-row]').count()===A.summary.explicitReferenceSkills);
- await page.locator('#relationFilter').selectOption('workflow');check('call-composition filter',await page.locator('[data-skill-row]').count()===A.summary.workflowSkills);
+ for(const scope of ['session','host','disabled','disk','reference','all']){await page.locator('#scope').selectOption(scope);await showAll(page,'skills');check('scope '+scope,await page.locator('[data-skill-row]').count()===(scope==='all'?A.skills.length:A.skills.filter(s=>s.visibility===scope).length))}
+ await page.locator('#scope').selectOption('active');await page.locator('#relationFilter').selectOption('explicit');await showAll(page,'skills');check('explicit-reference filter',await page.locator('[data-skill-row]').count()===A.summary.explicitReferenceSkills);
+ await page.locator('#relationFilter').selectOption('workflow');await showAll(page,'skills');check('call-composition filter',await page.locator('[data-skill-row]').count()===A.summary.workflowSkills);
  await page.locator('#relationFilter').selectOption('unresolved');check('unresolved-target filter',await page.locator('[data-skill-row]').count()>0);
  await page.locator('#advancedFilters summary').click();
  check('collapsed filter indicates active changes',await page.locator('#activeFilters').isVisible());
  await page.locator('#advancedFilters summary').click();
  await page.locator('#relationFilter').selectOption('all');
- await page.locator('#nav [data-view="relations"]').click();check('relation directory',await page.locator('.rel-owner').count()===A.summary.explicitReferenceSkills);
+ await page.locator('#nav [data-view="relations"]').click();await showAll(page,'relation-owners');check('relation directory',await page.locator('.rel-owner').count()===A.summary.explicitReferenceSkills);
  const source=A.skills.find(s=>s.name==='comp-chem-workflow'&&active(s));await page.locator(`[data-owner-select="${source.id}"]`).click();
  const edge=page.locator('.edge').first();
  await edge.locator('.edge-evidence > summary').click();
+ await edge.locator('[data-evidence-line]').waitFor({state:'visible'});
  check('relation evidence can be disclosed',await edge.locator('[data-evidence-line]').isVisible());
  await page.locator('.edge [data-open]').first().click();const targetName=await page.locator('#readerTitle').textContent();check('target-skill source navigation',targetName!=='comp-chem-workflow');
  await page.locator('#closeReader').click();
- await page.locator('#nav [data-view="plugins"]').click();check('plugin inventory count',await page.locator('.plugin-item').count()===A.plugins.length);
- await page.locator('[data-category="文档与演示"]').click();check('plugin purpose filter',await page.locator('.plugin-item').count()===A.plugins.filter(p=>p.category==='文档与演示').length);await page.locator('#clearCategory').click();
- const dp=page.locator('[data-plugin="data-analytics@openai-curated-remote"]');
+ await page.locator('#nav [data-view="plugins"]').click();await showAll(page,'plugins');check('plugin inventory count',await page.locator('.plugin-item').count()===A.plugins.length);
+ await expand(page.locator('#categoryBrowser'));await page.locator('[data-category="文档与演示"]').click();await showAll(page,'plugins');check('plugin purpose filter',await page.locator('.plugin-item').count()===A.plugins.filter(p=>p.category==='文档与演示').length);await page.locator('#clearCategory').click();
+ await showAll(page,'plugins');const dp=page.locator('[data-plugin="data-analytics@openai-curated-remote"]');
  check('plugin source links initially closed',await dp.locator('[data-open]:visible').count()===0);
  await dp.locator('.item-details > summary').click();check('plugin exposes source links',await dp.locator('[data-open]:visible').count()>10);
  await page.screenshot({path:path.join(OUT,'plugins.png')});
@@ -71,7 +75,7 @@ const checks=[],errors=[],external=[];const check=(name,ok,detail)=>{checks.push
  check('Blender status reflects snapshot',await blender.getByText(A.mcp.find(m=>m.name==='blender').statusLabel,{exact:true}).isVisible());
  check('MCP probe details initially closed',!await blender.locator('.meta-pairs').isVisible());
  await blender.locator('.item-details > summary').click();check('MCP details disclose probe dates',await blender.locator('.meta-pairs').isVisible());
- await page.locator('[data-category="仿真与建模"]').click();check('MCP purpose filter',await page.locator('.mcp-item').count()===A.mcp.filter(m=>m.category==='仿真与建模').length);await page.locator('#clearCategory').click();
+ await expand(page.locator('#categoryBrowser'));await page.locator('[data-category="仿真与建模"]').click();check('MCP purpose filter',await page.locator('.mcp-item').count()===A.mcp.filter(m=>m.category==='仿真与建模').length);await page.locator('#clearCategory').click();
  await page.screenshot({path:path.join(OUT,'mcp.png')});
  await page.locator('#snapshotDetails > summary').click();
  check('snapshot dates available on request',await page.locator('#snapshotTime').isVisible()&&(await page.locator('#snapshotTime').textContent()).includes(A.capturedAt.slice(0,10)));

@@ -9,10 +9,12 @@ import pathlib
 import secrets
 import shutil
 import socket
+import sqlite3
 import threading
 import uuid
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from update_engine import ROOT,read_json,write_json,run_refresh
+from knowledge_store import KnowledgeIndex
 
 def now():return dt.datetime.now(dt.timezone.utc).isoformat()
 
@@ -86,8 +88,9 @@ def ensure_config(root=ROOT):
     cfg.update(codexExecutable=shutil.which('codex') or cfg.get('codexExecutable'),rgExecutable=shutil.which('rg') or cfg.get('rgExecutable'))
     write_json(path,cfg);return cfg
 
-def make_server(root,cfg,runner=None):
+def make_server(root,cfg,runner=None,knowledge_picker=None):
     controller=UpdateController(root,runner or (lambda:run_refresh(root)))
+    knowledge=KnowledgeIndex(root,knowledge_picker)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def origin_allowed(self):return self.headers.get('Origin') in (None,'null',f"http://127.0.0.1:{cfg['port']}",f"http://localhost:{cfg['port']}")
@@ -112,8 +115,20 @@ def make_server(root,cfg,runner=None):
             return self.reply(404,{'error':'not found'})
         def do_POST(self):
             if not self.authorized():return self.reply(403,{'error':'unauthorized'})
-            if int(self.headers.get('Content-Length','0'))>4096:return self.reply(413,{'error':'too large'})
-            self.rfile.read(int(self.headers.get('Content-Length','0')))
+            is_knowledge=self.path.startswith('/api/knowledge/')
+            try: length=int(self.headers.get('Content-Length','0'))
+            except ValueError:return self.reply(400,{'error':'invalid length'})
+            if length<0 or length>(16384 if is_knowledge else 4096):return self.reply(413,{'error':'too large'})
+            body=self.rfile.read(length)
+            if is_knowledge:
+                try:
+                    args=json.loads(body or b'{}')
+                    if not isinstance(args,dict) or any(k not in {'id','ids','kind','library','query','offset','limit','ticket','settings'} for k in args):
+                        raise ValueError('知识库请求字段无效。')
+                    return self.reply(200,knowledge.dispatch(self.path.removeprefix('/api/knowledge/'),args))
+                except KeyError:return self.reply(404,{'error':'资料或操作不存在。'})
+                except (TypeError,ValueError) as exc:return self.reply(400,{'error':str(exc)})
+                except (OSError,sqlite3.Error):return self.reply(409,{'error':'无法完成本地读写。请检查资料位置、数据库格式和磁盘空间。'})
             if self.path in ('/api/check', '/api/check/manual'):
                 result = controller.start(manual=self.path == '/api/check/manual')
                 return self.reply(202 if result['phase'] == 'checking' else 200, result)

@@ -4,6 +4,7 @@
  const normalize=value=>typeof value==='string'?value.trim().replace(/\s+/gu,' '):'';
  const identity=value=>normalize(value).normalize('NFKC').toLowerCase();
  function keyFor(skill){
+  if(skill.entryType==='kb')return 'kb:'+skill.id;
   if(skill.entryType==='cli'||skill.entryType==='api')return skill.entryType+':'+skill.identity;
   const path=String(skill.path||skill.id).replace(/\\/g,'/').toLowerCase();
   return 'source:'+path.replace(/(\/plugins\/cache\/[^/]+\/[^/]+\/)\S+?(\/.*)$/,'$1{version}$2');

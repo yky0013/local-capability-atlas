@@ -15,10 +15,10 @@ Design motif: category → capability → source line → named target. Three lo
 <aside class="sidebar" aria-label="主导航">
   <a class="brand" href="#skills"><span class="brand-mark">索</span><span>能力图谱<small>LOCAL CAPABILITY ATLAS</small></span></a>
   <nav id="nav"></nav>
-  <div class="category-block"><div class="nav-label">按用途浏览 <button class="text-button" id="clearCategory">全部</button></div><div id="categories"></div></div>
+  <details class="category-block" id="categoryBrowser"><summary>按分类浏览</summary><div class="nav-label"><span>分类</span><button class="text-button" id="clearCategory">全部</button></div><div id="categories"></div></details>
   <section id="canvasLibrary" class="canvas-library" aria-labelledby="canvasLibraryTitle" hidden>
     <div class="canvas-library-title"><h2 id="canvasLibraryTitle">能力库</h2><span id="canvasLibraryCount"></span></div>
-    <div class="canvas-entry-types" id="canvasEntryTypes" role="group" aria-label="条目类型"><button type="button" data-entry-kind="skill" aria-pressed="true">Skill</button><button type="button" data-entry-kind="cli" aria-pressed="false">CLI</button><button type="button" data-entry-kind="api" aria-pressed="false">API</button><button type="button" data-entry-kind="all" aria-pressed="false">全部</button></div>
+    <div class="canvas-entry-types" id="canvasEntryTypes" role="group" aria-label="条目类型"><button type="button" data-entry-kind="skill" aria-pressed="true">Skill</button><button type="button" data-entry-kind="cli" aria-pressed="false">CLI</button><button type="button" data-entry-kind="api" aria-pressed="false">API</button><button type="button" data-entry-kind="kb" aria-pressed="false">知识库</button><button type="button" data-entry-kind="all" aria-pressed="false">全部</button></div>
     <input type="search" id="canvasSearch" aria-label="搜索画布能力库" placeholder="搜索名称、接口或标签…" autocomplete="off">
     <details id="canvasTagMenu">
       <summary><span>按标签筛选</span><strong id="canvasTagSelection">全部</strong></summary>
@@ -50,12 +50,22 @@ Design motif: category → capability → source line → named target. Three lo
         <label class="fulltext-toggle"><input type="checkbox" id="fulltext"> 检索原文与中文</label>
       </div>
     </details>
+    <section id="kbTools" hidden>
+      <details id="kbConnectBox" class="advanced-filters"><summary>接入本地知识库</summary>
+        <div class="kb-setup"><p>选择 Markdown、TXT、Obsidian 资料文件夹，或选择 SQLite 数据库。索引保存在这台电脑上。</p>
+          <div class="kb-buttons"><button type="button" id="kbChooseFolder">选择文件夹</button><button type="button" id="kbChooseSqlite">选择 SQLite 数据库</button></div>
+          <form id="kbSqliteForm" hidden><strong id="kbSqliteLabel"></strong><label>数据表<select id="kbTable"></select></label>
+            <div id="kbColumnFields"><label>标题列<select id="kbTitleColumn"></select></label><label>正文列<select id="kbBodyColumn"></select></label></div>
+            <button type="submit">确认接入</button><button type="button" id="kbSqliteCancel">取消</button></form>
+          <details><summary>本机助手与索引说明</summary><p>从仓库启动时，依次执行 <code>python auto_update_service.py init</code>、<code>python build.py</code> 和 <code>python auto_update_service.py serve</code>，再打开图谱。资料变动后，可在知识库的「更多操作」中重新索引。</p></details>
+        </div></details><p id="kbStatus" role="status"></p>
+    </section>
     <div id="view"></div>
     <section id="canvasWorkspace" aria-label="技能组合编辑区" hidden>
       <header class="canvas-bar">
         <div class="canvas-board-picker">
           <label for="canvasBoardSelect">画布</label><select id="canvasBoardSelect" aria-label="切换画布"></select>
-          <button type="button" id="canvasBoardNew">＋ 新建画布</button><button type="button" id="canvasBoardRename">重命名</button><button type="button" id="canvasBoardDelete">删除画布</button>
+          <button type="button" id="canvasBoardNew">＋ 新建画布</button><details id="canvasBoardManage" class="board-manage"><summary>管理画布</summary><div><button type="button" id="canvasBoardRename">重命名</button><button type="button" id="canvasBoardDelete">删除画布</button></div></details>
         </div>
         <div class="canvas-view-tools" id="canvasViewTools">
           <span class="canvas-counts" id="canvasCounts" aria-live="polite"></span>
@@ -80,7 +90,7 @@ Design motif: category → capability → source line → named target. Three lo
         <div id="canvasEmpty" class="canvas-empty">
           <span class="canvas-empty-mark" aria-hidden="true">+</span>
           <h2>把第一个条目放到画布上</h2>
-          <p>从能力库拖入 Skill、CLI 或 API，也可以点击条目旁的「+」。</p>
+          <p>从能力库拖入条目，或点击条目旁的「+」。</p>
         </div>
       </div>
       <footer class="canvas-footer" id="canvasFooter">
@@ -102,17 +112,19 @@ Design motif: category → capability → source line → named target. Three lo
 <div id="overlay" class="overlay" hidden>
   <section id="reader" class="reader" role="dialog" aria-modal="true" aria-labelledby="readerTitle">
     <header class="reader-header"><div><p class="eyebrow" id="readerEyebrow">SOURCE READER / 主文件阅读器</p><h2 id="readerTitle"></h2><p id="readerPath" class="path"></p></div><button id="closeReader" class="close-button" aria-label="关闭阅读器">×</button></header>
-    <div class="reader-tabs" role="tablist"><button id="tabSource" role="tab" data-reader-tab="source">SKILL.md 阅读</button><button id="tabEvidence" role="tab" data-reader-tab="evidence">指向证据</button><button id="tabDetails" role="tab" data-reader-tab="details">状态与文件信息</button><button id="tabTags" role="tab" data-reader-tab="tags">我的标签 (0/5)</button><div class="reader-actions"><label class="reader-mode" for="readerMode">阅读<select id="readerMode" aria-label="SKILL.md 阅读语言"><option value="zh">中文</option><option value="original">原文</option><option value="bilingual">双语对照</option></select></label><button id="placeOnCanvas">放到画布</button><button id="copyPath">复制路径</button><button id="downloadSource">下载原文 ↓</button></div></div>
+    <div class="reader-tabs" role="tablist"><button id="tabOverview" role="tab" data-reader-tab="overview">概览</button><button id="tabSource" role="tab" data-reader-tab="source">SKILL.md 阅读</button><button id="tabEvidence" role="tab" data-reader-tab="evidence">指向证据</button><button id="tabDetails" role="tab" data-reader-tab="details">状态与文件信息</button><button id="tabTags" role="tab" data-reader-tab="tags">我的标签 (0/5)</button><div class="reader-actions"><label class="reader-mode" for="readerMode">阅读<select id="readerMode" aria-label="SKILL.md 阅读语言"><option value="zh">中文</option><option value="original">原文</option><option value="bilingual">双语对照</option></select></label><button id="placeOnCanvas">放到画布</button><button id="copyPath">复制路径</button><button id="downloadSource">下载原文 ↓</button></div></div>
     <div id="readerContent" class="reader-content"></div>
   </section>
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 <script id="atlas-data" type="application/json">/*__DATA__*/</script>
+<script id="atlas-auto-config" type="application/json">/*__AUTO_CONFIG__*/</script>
+<script>/*__DISCLOSURE__*/</script>
+<script>/*__KNOWLEDGE__*/</script>
 <script>/*__SKILL_TAGS__*/</script>
 <script>/*__CANVAS_BOARDS__*/</script>
 <script>/*__SKILL_CANVAS__*/</script>
 <script>/*__ENVIRONMENT__*/</script>
 <script>/*__APP__*/</script>
-<script id="atlas-auto-config" type="application/json">/*__AUTO_CONFIG__*/</script>
 <script>/*__AUTO_UPDATE__*/</script>
 </body></html>

@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
-const {chromium} = require('C:/Users/yky/.codex/skill-runtimes/huashu-design-node-20261101/node_modules/playwright');
+const {chromium,showAll}=require('./browser_support.cjs');
 const root = path.resolve(__dirname, '..');
 const out = process.env.ATLAS_QA_OUT || __dirname;
 const url = pathToFileURL(path.join(root, '打开分类网页.html')).href;
@@ -13,7 +13,7 @@ const model = pick('comsol-model-engineering'), hpc = pick('hpc-submit'), figure
 const checks = [], errors = [];
 function check(name, ok) { assert.ok(ok, name); checks.push(name); }
 function watch(page) { page.on('pageerror', e => errors.push(e.message)); }
-const ready = page => page.waitForFunction(() => window.__atlasReady === true);
+const ready = async page => {await page.waitForFunction(() => window.__atlasReady === true);await showAll(page,'palette');};
 const board = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)), key);
 const nodes = page => page.locator('[data-canvas-node]');
 const edges = page => page.locator('[data-edge-from]');
@@ -22,12 +22,12 @@ const choice = (page, skill) => page.locator(`[data-canvas-skill="${skill.id}"]`
 const waitCount = (page, count) => page.waitForFunction(count => document.querySelectorAll('[data-canvas-node]').length === count, count);
 async function add(page, skill) {
   const count = await nodes(page).count();
-  await choice(page, skill).locator('[data-add-skill]').click();
+  await showAll(page,'palette'); await choice(page, skill).locator('[data-add-skill]').click();
   await waitCount(page, count + 1);
   return (await board(page)).nodes.at(-1).id;
 }
 async function tag(page, skill, name) {
-  await choice(page, skill).locator('[data-open-tab="tags"]').click();
+  await showAll(page,'palette');await choice(page, skill).locator('[data-open-tab="tags"]').click();
   await page.locator('#newSkillTag').fill(name);
   await page.locator('#addSkillTag').click();
   await page.locator('#closeReader').click();
@@ -37,7 +37,7 @@ async function filter(page, key) {
   await page.locator('[data-canvas-filter]').evaluateAll((buttons, key) => {
     if (!buttons.some(b => b.dataset.canvasFilter === key)) throw new Error('Missing tag filter ' + key);
   }, key);
-  await page.locator(`[data-canvas-filter="${key}"]`).click();
+  await page.locator(`[data-canvas-filter="${key}"]`).click(); await showAll(page,'palette');
 }
 async function link(page, a, b) {
   await card(page, a).locator('[data-link-node]').click();
@@ -70,7 +70,7 @@ async function place(page, id, x, y) {
     await page.goto(url + '#relations'); await ready(page);
     await page.locator('#nav [data-view="canvas"]').click();
     check('fixed atlas navigation opens a separate empty canvas', page.url().endsWith('#canvas') && await page.locator('#canvasEmpty').isVisible());
-    const ids = await page.locator('[data-canvas-skill]').evaluateAll(rows => rows.map(r => r.dataset.canvasSkill));
+    await showAll(page,'palette'); const ids = await page.locator('[data-canvas-skill]').evaluateAll(rows => rows.map(r => r.dataset.canvasSkill));
     check('every indexed source is available, including inactive and reference entries', ids.length === atlas.skills.length && atlas.skills.every(s => ids.includes(s.id)));
     await page.screenshot({path: path.join(out, 'canvas-empty.png')});
     await tag(page, model, '建模'); await tag(page, hpc, '计算');
@@ -163,11 +163,11 @@ async function place(page, id, x, y) {
     await page.waitForFunction(({key, repeat, priorX}) => JSON.parse(localStorage.getItem(key)).nodes.find(n => n.id === repeat).x === priorX + 12, {key, repeat, priorX});
     await page.keyboard.press('Delete'); await waitCount(page, 3);
     check('keyboard movement and removal work', !((await board(page)).nodes.some(n => n.id === repeat)));
-    await page.locator('#nav [data-view="skills"]').click();
+    await page.locator('#nav [data-view="skills"]').click(); await showAll(page,'skills');
     await page.locator('#nav [data-view="canvas"]').click();
     check('returning from the catalogue preserves the combination', await nodes(page).count() === 3 && await edges(page).count() === 1);
     check('canvas edits leave existing personal tags intact', originalTags === await page.evaluate(() => localStorage.getItem(AtlasTags.STORAGE_KEY)));
-    await page.locator('#nav [data-view="skills"]').click();
+    await page.locator('#nav [data-view="skills"]').click(); await showAll(page,'skills');
     await page.locator(`[data-skill-row="${hpc.id}"] .skill-name`).click();
     await page.locator('#placeOnCanvas').click(); await waitCount(page, 4);
     const fromReader = (await board(page)).nodes.at(-1);
@@ -175,6 +175,7 @@ async function place(page, id, x, y) {
     await card(page, fromReader.id).locator('[data-remove-node]').click(); await waitCount(page, 3);
 
     const other = await context.newPage(); watch(other); await other.goto(url + '#canvas'); await ready(other);
+    await showAll(page,'palette'); await showAll(other,'palette');
     await Promise.all([choice(page, docs).locator('[data-add-skill]').click(), choice(other, hpc).locator('[data-add-skill]').click()]);
     await Promise.all([waitCount(page, 5), waitCount(other, 5)]);
     check('concurrent windows keep both additions', (await board(page)).nodes.length === 5);

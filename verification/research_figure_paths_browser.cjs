@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
-const {chromium} = require('C:/Users/yky/.codex/skill-runtimes/huashu-design-node-20261101/node_modules/playwright');
+const {chromium,showAll}=require('./browser_support.cjs');
 const root = path.resolve(__dirname, '..'), url = pathToFileURL(path.join(root, '打开分类网页.html')).href;
 const out = process.env.ATLAS_QA_OUT || __dirname;
 const groups = [
@@ -34,7 +34,7 @@ async function fits(page) {
     await context.route(/^https?:/, route => route.abort());
     const page = await context.newPage(); page.on('pageerror', e => errors.push(e.message));
     await page.goto(url + '#canvas'); await ready(page);
-    const id = await page.evaluate(() => A.skills.find(s => s.name === 'plotly' && active(s)).id);
+    await showAll(page,'palette');const id = await page.evaluate(() => A.skills.find(s => s.name === 'plotly' && active(s)).id);
     await page.locator(`[data-add-skill="${id}"]`).click();
     await page.waitForFunction(() => document.querySelectorAll('[data-canvas-node]').length === 1);
     const personal = await stored(page, personalKey);

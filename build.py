@@ -20,9 +20,11 @@ html=html.replace('/*__SKILL_TAGS__*/',(R/'src/skill-tags.js').read_text(encodin
 html=html.replace('/*__CANVAS_BOARDS__*/',(R/'src/canvas-boards.js').read_text(encoding='utf-8'))
 html=html.replace('/*__SKILL_CANVAS__*/',(R/'src/skill-canvas.js').read_text(encoding='utf-8'))
 html=html.replace('/*__ENVIRONMENT__*/',(R/'src/environment.js').read_text(encoding='utf-8'))
+html=html.replace('/*__DISCLOSURE__*/',(R/'src/disclosure.js').read_text(encoding='utf-8'))
+html=html.replace('/*__KNOWLEDGE__*/',(R/'src/knowledge.js').read_text(encoding='utf-8'))
 cfg_path=R/'data/auto-update-config.json'
 cfg=json.loads(cfg_path.read_text(encoding='utf-8')) if cfg_path.exists() else None
-browser_cfg={'url':f"http://127.0.0.1:{cfg['port']}",'token':cfg['token'],'mode':'on-open'} if cfg else None
+browser_cfg={'url':f"http://127.0.0.1:{cfg['port']}",'token':cfg['token'],'mode':'on-open' if snapshot.is_file() else 'knowledge-only'} if cfg else None
 html=html.replace('/*__AUTO_CONFIG__*/',json.dumps(browser_cfg,ensure_ascii=False).replace('<','\\u003c'))
 html=html.replace('/*__AUTO_UPDATE__*/',(R/'src/auto-update.js').read_text(encoding='utf-8'))
 for target in (R/'dist/index.html',R/'打开分类网页.html'):

@@ -1,4 +1,4 @@
-const {chromium}=require('C:/Users/yky/.codex/skill-runtimes/huashu-design-node-20261101/node_modules/playwright');
+const {chromium,showAll,expand}=require('./browser_support.cjs');
 const fs=require('fs'),path=require('path'),http=require('http'),os=require('os'),assert=require('node:assert/strict'),{pathToFileURL}=require('url');
 const root=path.resolve(__dirname,'..'),out=process.env.ATLAS_QA_OUTPUT_DIR||path.join(root,'updates/20261120-auto-update');
 const template=fs.readFileSync(path.join(root,'打开分类网页.html'),'utf8'),dataset=JSON.parse(template.match(/<script id="atlas-data" type="application\/json">(.*?)<\/script>/s)[1]);
@@ -46,7 +46,7 @@ const server=http.createServer((req,res)=>{
   check('route stays at relations',page.url().endsWith('#relations'));
   check('saved tags survive automatic reload',(await page.evaluate(id=>skillTags.get(byId.get(id)),skill.id)).includes('更新后保留'));await ctx.close();
   posts=0;mode='hold';revision='fixture-old';writePage(revision);({ctx,page}=await open());
-  await page.locator(`[data-owner-select="${skill.id}"]`).click();await page.locator('.rel-source [data-open-tab="tags"]').click();await page.locator('#newSkillTag').fill('未提交的标签草稿');
+  await showAll(page,'relation-owners');await page.locator(`[data-owner-select="${skill.id}"]`).click();await expand(page.locator('.rel-source .entry-options'));await page.locator('.rel-source [data-open-tab="tags"]').click();await page.locator('#newSkillTag').fill('未提交的标签草稿');
   writePage('fixture-edit-new');revision='fixture-edit-new';mode='ready';await page.locator('#applyAtlasUpdate').waitFor({state:'visible'});
   check('editing delays automatic reload',await page.evaluate(()=>A.buildRevision)==='fixture-old');
   check('unsaved tag input is preserved',await page.locator('#newSkillTag').inputValue()==='未提交的标签草稿');
@@ -55,7 +55,7 @@ const server=http.createServer((req,res)=>{
   check('explicit load also avoids another check',posts===1);await ctx.close();
   posts=0;mode='hold';revision='fixture-old';writePage(revision);({ctx,page}=await open());
   await page.locator('#nav [data-view="canvas"]').click();
-  const add=page.locator(`[data-add-skill="${skill.id}"]`);
+  await showAll(page,'palette');const add=page.locator(`[data-add-skill="${skill.id}"]`);
   await add.click();await add.click();await page.waitForFunction(()=>document.querySelectorAll('[data-canvas-node]').length===2);
   await page.locator('[data-link-node]').first().click();await page.locator('.canvas-node-head').last().click();
   await page.waitForFunction(()=>document.querySelectorAll('[data-edge-from]').length===1);

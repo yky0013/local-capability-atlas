@@ -43,6 +43,7 @@
   finally{checking=false;checkButton.disabled=false}
  }
  checkButton.addEventListener('click',()=>check(true));applyButton.addEventListener('click',apply);
+ if(config?.mode==='knowledge-only'){show('current','演示目录 · 本地知识库已配置');checkButton.hidden=true;return}
  let applied=null;try{applied=sessionStorage.getItem(skipKey);sessionStorage.removeItem(skipKey)}catch{}
  if(applied&&applied===revision){show('current','已自动载入最新目录 · 标签已保留');}
  else check();

@@ -14,14 +14,14 @@ const visibility={session:'本次会话可见',host:'主程序 / 启用插件',d
 const kinds={call:'调用 / 组合',handoff:'转交',reference:'交叉参考',mention:'仅提及',candidate:'待核对'};
 const readerModes=new Set(['zh','original','bilingual']);
 const state={view:'skills',canvasId:CanvasBoards.preferred(),category:'',pluginCategory:'',mcpCategory:'',tagCategory:'',cliCategory:'',apiCategory:'',query:'',scope:'active',relation:'all',fulltext:false,owner:null,reader:null,readerTab:'source',readerMode:'zh',readerModeOverride:null,line:null,readerHistory:[]};
-const navs=[['skills','Skills',A.summary.activeSkills],['cli','CLI',A.environment?.cli.length||0],['api','API',A.environment?.api.length||0],['plugins','插件',A.summary.installedPlugins],['mcp','MCP',A.summary.configuredMcp],['relations','指向关系',A.summary.explicitReferenceSkills],['canvas','组合画布']];
-const titles={skills:'Skills',cli:'CLI 命令行工具',api:'API 接口',plugins:'插件',mcp:'MCP',relations:'指向关系',tags:'我的标签',canvas:'技能组合画布'};
+const navs=[['skills','Skills',A.summary.activeSkills],['cli','CLI',A.environment?.cli.length||0],['api','API',A.environment?.api.length||0],['plugins','插件',A.summary.installedPlugins],['mcp','MCP',A.summary.configuredMcp],['knowledge','本地知识库'],['relations','指向关系',A.summary.explicitReferenceSkills],['canvas','组合画布']];
+const titles={skills:'Skills',cli:'CLI 命令行工具',api:'API 接口',knowledge:'本地知识库',plugins:'插件',mcp:'MCP',relations:'指向关系',tags:'我的标签',canvas:'技能组合画布'};
 const categoriesByView={skills:'category',relations:'category',cli:'cliCategory',api:'apiCategory',plugins:'pluginCategory',mcp:'mcpCategory',tags:'tagCategory'};
 const hasAdvancedFilters=()=>state.view==='skills'||state.view==='relations';
 let searchTimer,skillCanvas;
 function taggedSkills(){
  const byKey=new Map();
- for(const s of allEntries){
+ for(const s of [...allEntries,...Knowledge.cached()]){
   if(!skillTags.get(s).length)continue;
   const key=AtlasTags.keyFor(s),previous=byKey.get(key);
   if(!previous||(active(s)&&!active(previous)))byKey.set(key,s);
@@ -91,7 +91,9 @@ function match(s){
 function selectedSkills(collection=A.skills){return collection.filter(match).sort((a,b)=>a.name.localeCompare(b.name,'zh-CN'))}
 function renderNav(tagged){
  $('nav').innerHTML=navs.map(([id,label,count])=>`<button class="nav-button ${state.view===id?'active':''}" data-view="${id}" ${state.view===id?'aria-current="page"':''}><span>${label}</span>${count===undefined?'':`<span class="count">${count}</span>`}</button>`).join('');
- if(state.view==='canvas')return;
+ $('categoryBrowser').hidden=state.view==='knowledge'||state.view==='canvas';
+ $('categorySelect').hidden=state.view==='knowledge'||state.view==='canvas';
+ if(state.view==='canvas'||state.view==='knowledge')return;
  const collection={plugins:A.plugins,mcp:A.mcp,tags:tagged,cli:A.environment?.cli,api:A.environment?.api}[state.view]||activeSkills;
  const prop=categoriesByView[state.view];
  const categories=new Map();
@@ -111,6 +113,7 @@ function render(){
  document.body.classList.toggle('canvas-view',onCanvas);
  $('canvasLibrary').hidden=$('canvasWorkspace').hidden=!onCanvas;
  $('view').hidden=onCanvas;
+ $('kbTools').hidden=state.view!=='knowledge';
  renderNav(tagged);
  if(!onCanvas){$('pageTitle').textContent=titles[state.view];$('pageTitle').removeAttribute('title')}
  $('showTagged').classList.toggle('active',onTags);
@@ -126,7 +129,9 @@ function render(){
  $('scope').value=state.scope;$('relationFilter').value=state.relation;$('fulltext').checked=state.fulltext;
  const filterCount=Number(state.scope!=='active')+Number(state.relation!=='all')+Number(state.fulltext);
  $('activeFilters').hidden=!filterCount;$('activeFilters').textContent=filterCount+' 项已启用';
- $('search').placeholder={plugins:'搜索插件名称、用途或来源…',mcp:'搜索服务或工具名称…',tags:'搜索标签或条目…',cli:'搜索命令、安装位置或标签…',api:'搜索接口、服务、程序包或标签…'}[state.view]||'搜索名称、用途、标签或路径…';
+ $('search').placeholder={knowledge:'检索知识库中的标题、路径或正文…',plugins:'搜索插件名称、用途或来源…',mcp:'搜索服务或工具名称…',tags:'搜索标签或条目…',cli:'搜索命令、安装位置或标签…',api:'搜索接口、服务、程序包或标签…'}[state.view]||'搜索名称、用途、标签或路径…';
+ if(state.view==='knowledge')Knowledge.show();
+ if(onTags)Knowledge.hydrate(skillTags.entries().map(([k])=>k.startsWith('kb:')?k.slice(3):null),()=>{if(state.view==='tags')render()});
  if(state.view==='cli'||state.view==='api')renderEnvironmentDirectory();
  if(state.view==='skills'||onTags)renderSkills(tagged);
  if(state.view==='plugins')renderPlugins();
@@ -145,7 +150,7 @@ let tagComposing=false;
 function renderTagEditor(s){
  tagComposing=false;
  const names=skillTags.get(s),full=names.length>=AtlasTags.MAX_TAGS;
- $('readerContent').innerHTML=`<section class="reader-panel tag-editor" aria-labelledby="tagEditorTitle"><div class="tag-editor-heading"><div><p class="eyebrow">我的分类 / PERSONAL TAGS</p><h3 id="tagEditorTitle">我的标签</h3></div><span id="tagCount" class="tag-count" aria-live="polite">${names.length} / ${AtlasTags.MAX_TAGS}</span></div><p>为这个条目添加便于自己查找的标签，最多 ${AtlasTags.MAX_TAGS} 个。</p><div class="tag-editor-list">${names.length?names.map(name=>`<span class="personal-tag"><span class="personal-tag-text">${escapeHtml(name)}</span><button type="button" data-tag-skill="${s.id}" data-remove-tag="${escapeHtml(name)}" aria-label="删除标签 ${escapeHtml(name)}" title="删除标签">×</button></span>`).join(''):'<p class="tag-empty">还没有标签，可以从“常用”或“待学习”开始。</p>'}</div><form id="skillTagForm" data-skill="${s.id}" autocomplete="off"><label for="newSkillTag">新标签</label><div class="tag-input-row"><input id="newSkillTag" type="text" placeholder="输入一个标签" aria-describedby="tagLimitNote tagFeedback" ${full?'disabled':''}><button id="addSkillTag" type="submit" ${full?'disabled':''}>添加标签</button></div><p id="tagLimitNote" class="tag-limit-note">${full?'已达到 5 个标签的上限。删除一个后即可继续添加。':'输入后按 Enter 或点击添加；相同标签不会重复添加。'}</p></form><p id="tagFeedback" class="tag-feedback" role="status" aria-live="polite">${skillTags.problem?'标签数据暂时无法读取或保存，请检查浏览器是否允许本地存储。':''}</p><div class="tag-storage-note"><strong>自动保存在当前浏览器</strong><p>同一浏览器打开这个地址，刷新和网页更新后仍会保留。更换浏览器或清除浏览器数据后，标签不会自动带过去。</p><p>在页面搜索框中输入标签，也能找到相应的条目。</p></div></section>`;
+ $('readerContent').innerHTML=`<section class="reader-panel tag-editor" aria-labelledby="tagEditorTitle"><div class="tag-editor-heading"><div><p class="eyebrow">我的分类 / PERSONAL TAGS</p><h3 id="tagEditorTitle">我的标签</h3></div><span id="tagCount" class="tag-count" aria-live="polite">${names.length} / ${AtlasTags.MAX_TAGS}</span></div><p>为这个条目添加便于自己查找的标签，最多 ${AtlasTags.MAX_TAGS} 个。</p><div class="tag-editor-list">${names.length?names.map(name=>`<span class="personal-tag"><span class="personal-tag-text">${escapeHtml(name)}</span><button type="button" data-tag-skill="${s.id}" data-remove-tag="${escapeHtml(name)}" aria-label="删除标签 ${escapeHtml(name)}" title="删除标签">×</button></span>`).join(''):'<p class="tag-empty">还没有标签，可以从“常用”或“待学习”开始。</p>'}</div><form id="skillTagForm" data-skill="${s.id}" autocomplete="off"><label for="newSkillTag">新标签</label><div class="tag-input-row"><input id="newSkillTag" type="text" placeholder="输入一个标签" aria-describedby="tagLimitNote tagFeedback" ${full?'disabled':''}><button id="addSkillTag" type="submit" ${full?'disabled':''}>添加标签</button></div><p id="tagLimitNote" class="tag-limit-note">${full?'已达到 5 个标签的上限。删除一个后即可继续添加。':'输入后按 Enter 或点击添加；相同标签不会重复添加。'}</p></form><p id="tagFeedback" class="tag-feedback" role="status" aria-live="polite">${skillTags.problem?'标签数据暂时无法读取或保存，请检查浏览器是否允许本地存储。':''}</p><details class="tag-storage-note"><summary>标签如何保存</summary><p>同一浏览器打开这个地址，刷新和网页更新后仍会保留。更换浏览器或清除浏览器数据后，标签不会自动带过去。</p><p>在页面搜索框中输入标签，也能找到相应的条目。</p></details></section>`;
 }
 function finishTagEdit(result,previousValue=''){
  render();renderReader();
@@ -158,11 +163,9 @@ function finishTagEdit(result,previousValue=''){
 }
 function skillRow(s){
  return `<article class="skill-row" data-skill-row="${s.id}">
-   <div><button class="skill-name" data-open="${s.id}" title="阅读 SKILL.md">${escapeHtml(s.displayName||s.name)}</button>
-    <p>${escapeHtml(s.summary)}</p>
-    ${personalTags(s)}
-   </div>
-   <div class="row-meta">${tag(s.category)}${!active(s)?tag(visibility[s.visibility]):''}${s.explicitReferences?`<button class="text-button" data-open="${s.id}" data-open-tab="evidence">指向证据 · ${s.explicitReferences} 处</button>`:''}</div>
+   <div><button class="skill-name" data-open="${s.id}" title="查看概览">${escapeHtml(s.displayName||s.name)}</button>
+    <p class="entry-synopsis">${escapeHtml(s.summary)}</p></div>
+   <div class="row-meta">${tag(s.category)}<details class="entry-options"><summary>更多操作</summary>${personalTags(s)}${!active(s)?tag(visibility[s.visibility]):''}${s.explicitReferences?`<button class="text-button" data-open="${s.id}" data-open-tab="evidence">指向证据 · ${s.explicitReferences} 处</button>`:''}<button class="text-button" data-place-entry="${s.id}">放到画布</button></details></div>
   </article>`;
 }
 function unmatchedTags(){
@@ -183,14 +186,15 @@ function renderSkills(tagged){
  const items=selectedSkills(onTags?tagged:A.skills);
  const unmatched=onTags?unmatchedTags():'';
  const category=state[categoriesByView[state.view]];
- const content=items.length?`<div class="skill-list">${items.map(s=>s.entryType?environmentRow(s):skillRow(s)).join('')}</div>`:unmatched?'':onTags&&!skillTags.entries().length
+ const signature=[state.view,state.query,category,state.scope,state.relation,state.fulltext].join('|');
+ const content=items.length?Disclosure.list(onTags?'tags':'skills',items,s=>s.entryType==='kb'?Knowledge.row(s):s.entryType?environmentRow(s):skillRow(s),'skill-list',signature):unmatched?'':onTags&&!skillTags.entries().length
   ?`<div class="empty"><h3>${skillTags.problem?'暂时无法读取标签':'还没有标签'}</h3><button data-view="skills">浏览 Skills</button></div>`:empty();
  $('view').innerHTML=`<div class="results-heading"><h2>${escapeHtml(category||(onTags?'已标记的条目':'全部用途'))} <small> / ${items.length} 项</small></h2></div>${unmatched}${content}`;
 }
 function renderPlugins(){
  const q=state.query.toLocaleLowerCase();
  const plugins=A.plugins.filter(p=>(!state.pluginCategory||p.category===state.pluginCategory)&&`${p.name} ${p.displayName} ${p.description} ${p.marketplace} ${p.category}`.toLocaleLowerCase().includes(q));
- const cards=plugins.map(p=>`<article class="plugin-item" data-plugin="${escapeHtml(p.id)}">
+ const card=p=>`<article class="plugin-item" data-plugin="${escapeHtml(p.id)}">
   <div class="plugin-heading">${p.logo?`<img class="plugin-logo" src="${p.logo}" alt="" loading="lazy">`:''}<h3>${escapeHtml(p.displayName)}</h3></div>
   <div class="row-tags">${tag(p.installed?'已安装':'仅缓存',p.installed?'green':'')}${tag(p.enabled?'已启用':'未启用',p.enabled?'':'red')}</div>
   <p>${escapeHtml(p.description)}</p>
@@ -198,16 +202,16 @@ function renderPlugins(){
    <div class="linked-skills">${p.skillIds.map(id=>byId.get(id)).filter(Boolean).map(s=>`<button data-open="${s.id}">${escapeHtml(s.name)}${s.visibility==='disabled'?'（禁用）':''}</button>`).join('')||'<p>没有扫描到此插件的 SKILL.md。</p>'}</div>
    <p>${escapeHtml(p.category)} · 版本 ${escapeHtml(p.version||'未知')} · ${p.sessionSkillCount} 个会话快照入口</p>
    <p class="path">${escapeHtml(p.id)}<br>${escapeHtml(p.path||'本地缓存未找到')}</p>
-   ${p.tools.length?`<details><summary>${p.tools.length} 项会话工具</summary><div class="mono-box">${p.tools.map(escapeHtml).join('\n')}</div></details>`:''}
+   ${p.tools.length?`<details><summary>${p.tools.length} 项会话工具</summary>${Disclosure.list('plugin-tools-'+A.plugins.indexOf(p),p.tools,n=>`<div>${escapeHtml(n)}</div>`,'mono-box',p.id)}</details>`:''}
    <p>${escapeHtml(p.runtime)}</p>
   </details>
- </article>`).join('');
- $('view').innerHTML=`<div class="results-heading"><h2>${escapeHtml(state.pluginCategory||'本机插件')} <small> / ${plugins.length} 项</small></h2></div>${cards?`<div class="plugin-grid">${cards}</div>`:empty()}`;
+ </article>`;
+ $('view').innerHTML=`<div class="results-heading"><h2>${escapeHtml(state.pluginCategory||'本机插件')} <small> / ${plugins.length} 项</small></h2></div>${plugins.length?Disclosure.list('plugins',plugins,card,'plugin-grid',state.pluginCategory+'|'+q):empty()}`;
 }
 function renderMcp(){
  const q=state.query.toLocaleLowerCase();
  const items=A.mcp.filter(m=>(!state.mcpCategory||m.category===state.mcpCategory)&&`${m.name} ${m.category} ${m.command} ${m.note} ${m.tools.join(' ')}`.toLocaleLowerCase().includes(q));
- const cards=items.map(m=>`<article class="mcp-item">
+ const card=m=>`<article class="mcp-item">
   <div><h3>${escapeHtml(m.name)}</h3>${tag(m.statusLabel,m.status==='passed'?'green':m.status==='not-ready'?'red':'')}</div>
   <div><p class="mcp-summary">${tag(m.transport)}${tag(m.enabled?'配置启用':'配置禁用')}${tag(`${m.currentToolCount} 项工具可见`)}</p>
    <details class="item-details"><summary>配置与探针依据</summary>
@@ -220,13 +224,13 @@ function renderMcp(){
      <dt>工具清单时间</dt><dd>${escapeHtml(A.observations?.sessionTools?.capturedAt||'未知')}</dd>
     </dl>
     ${m.probe?`<details><summary>查看探针结果</summary><div class="mono-box">${escapeHtml(probeText(m.probe))}</div></details>`:'<p>当前业务可用性不确定。</p>'}
-    ${m.tools.length?`<details><summary>工具名称</summary><div class="mono-box">${m.tools.map(escapeHtml).join('\n')}</div></details>`:''}
+    ${m.tools.length?`<details><summary>工具名称</summary>${Disclosure.list('mcp-tools-'+A.mcp.indexOf(m),m.tools,n=>`<div>${escapeHtml(n)}</div>`,'mono-box',m.id)}</details>`:''}
    </details>
   </div>
- </article>`).join('');
+ </article>`;
  const namespaces=A.namespaces.filter(n=>`${n.name} ${n.tools.join(' ')}`.toLocaleLowerCase().includes(q));
- $('view').innerHTML=`<div class="results-heading"><h2>${escapeHtml(state.mcpCategory||'用户配置的 MCP')} <small> / ${items.length} 项</small></h2></div>${cards||empty()}
-  ${namespaces.length?`<details class="namespaces"><summary>会话工具命名空间 · ${namespaces.length} 项</summary><div class="mini-grid">${namespaces.map(n=>`<details><summary>${escapeHtml(n.name)} · ${n.toolCount} 项工具</summary><div class="mono-box">${n.tools.map(escapeHtml).join('\n')}</div></details>`).join('')}</div></details>`:''}`;
+ $('view').innerHTML=`<div class="results-heading"><h2>${escapeHtml(state.mcpCategory||'用户配置的 MCP')} <small> / ${items.length} 项</small></h2></div>${items.length?Disclosure.list('mcp',items,card,'',state.mcpCategory+'|'+q):empty()}
+  ${namespaces.length?`<details class="namespaces"><summary>会话工具命名空间 · ${namespaces.length} 项</summary>${Disclosure.list('namespaces',namespaces,n=>`<details><summary>${escapeHtml(n.name)} · ${n.toolCount} 项工具</summary>${Disclosure.list('ns-tools-'+A.namespaces.indexOf(n),n.tools,v=>`<div>${escapeHtml(v)}</div>`,'mono-box',n.name)}</details>`,'mini-grid',q)}</details>`:''}`;
 }
 
 function probeText(p){const v=p.probe?.value;if(!v)return JSON.stringify(p.probe,null,2);return(v.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('\n')||JSON.stringify(v.structuredContent||{},null,2)}
@@ -242,32 +246,40 @@ function translatedEvidence(r,owner){
  }
  const text=translated.slice(start,end).join('\n');return text!==source.slice(start,end).join('\n')?text:'';
 }
-function edgeHtml(r,owner,showEvidence=false){
- const target=r.targetId?byId.get(r.targetId):null;
+function evidenceHtml(r,owner){
  const translated=translatedEvidence(r,owner);
  const quote=translated?`<p class="path">中文参考（含相邻上下文）</p><blockquote lang="zh-CN">${escapeHtml(translated)}</blockquote><details><summary>查看原文证据</summary><blockquote>${escapeHtml(r.quote)}</blockquote></details>`:`<blockquote>${escapeHtml(r.quote)}</blockquote>`;
- const evidence=`${quote}<button class="text-button" data-evidence-line="${r.line}" data-owner="${owner.id}">主 SKILL.md 第 ${r.line} 行 · 查看上下文 ↗</button>`;
+ return `${quote}<button class="text-button" data-evidence-line="${r.line}" data-owner="${owner.id}">主 SKILL.md 第 ${r.line} 行 · 查看上下文 ↗</button>`;
+}
+function edgeHtml(r,owner){
+ const target=r.targetId?byId.get(r.targetId):null;
  return `<article class="edge"><span class="arrow" aria-hidden="true">→</span><div>
    ${target?`<button class="edge-name" data-open="${target.id}">${escapeHtml(r.target)} ↗</button>`:`<strong class="edge-name">${escapeHtml(r.target)}</strong>`}
    <div class="edge-tags">${tag(kinds[r.kind],r.kind==='call'?'green':explicit(r)?'gold':'')}${!target?tag('目标未找到',explicit(r)?'red':''):!active(target)?tag(visibility[target.visibility]):''}</div>
-   ${showEvidence?evidence:`<details class="edge-evidence"><summary>查看第 ${r.line} 行的证据</summary>${evidence}</details>`}
+   <details class="edge-evidence" data-evidence-owner="${owner.id}" data-ref-index="${owner.references.indexOf(r)}"><summary>查看第 ${r.line} 行的证据</summary><div></div></details>
   </div></article>`;
 }
+document.addEventListener('toggle',event=>{
+ const box=event.target;
+ if(!box.matches?.('details[data-evidence-owner]')||!box.open||box.lastElementChild.childElementCount)return;
+ const owner=byId.get(box.dataset.evidenceOwner),ref=owner?.references[Number(box.dataset.refIndex)];
+ if(ref)box.lastElementChild.innerHTML=evidenceHtml(ref,owner);
+},true);
 function renderRelations(){
  const owners=selectedSkills().filter(s=>s.explicitReferences).sort((a,b)=>b.explicitReferences-a.explicitReferences||a.name.localeCompare(b.name));
  if(!owners.length){$('view').innerHTML=empty('当前筛选下没有经核对的明确指向。');return}
- const chosen=owners.find(s=>s.id===state.owner)||owners[0];state.owner=chosen.id;
- const unique=new Map();for(const r of chosen.references.filter(explicit)){const key=(r.targetId||r.target)+'|'+r.kind;if(!unique.has(key))unique.set(key,r)}
- $('view').innerHTML=`<div class="results-heading"><h2>主文件中的指向 <small> / ${owners.length} 个入口</small></h2></div>
-  <div class="rel-grid"><div class="rel-owners" aria-label="有明确指向的 Skills">${owners.map(s=>`<button class="rel-owner ${s.id===chosen.id?'active':''}" data-owner-select="${s.id}" aria-pressed="${s.id===chosen.id}">${escapeHtml(s.name)}<small>${new Set(s.references.filter(explicit).map(r=>r.targetId||r.target)).size} 个目标 · ${s.explicitReferences} 处证据</small></button>`).join('')}</div>
-   <div><div class="rel-source"><h3>${escapeHtml(chosen.name)}</h3><p>${escapeHtml(chosen.summary)}</p>${personalTags(chosen)}
-    <button data-open="${chosen.id}" data-open-tab="evidence">查看全部 ${chosen.explicitReferences} 处指向证据</button>
-   </div>${[...unique.values()].map(r=>edgeHtml(r,chosen)).join('')}</div>
-  </div>`;
+ const chosen=owners.find(s=>s.id===state.owner);
+ const ownerRow=s=>`<button class="rel-owner ${s.id===chosen?.id?'active':''}" data-owner-select="${s.id}" aria-pressed="${s.id===chosen?.id}">${escapeHtml(s.name)}<small>${new Set(s.references.filter(explicit).map(r=>r.target)).size} 个目标 · ${s.explicitReferences} 处证据</small></button>`;
+ let panel='<div class="hint">选择一个条目，查看它指向的目标与证据。</div>';
+ if(chosen){
+  const unique=new Map();for(const r of chosen.references.filter(explicit)){const k=(r.targetId||r.target)+'|'+r.kind;if(!unique.has(k))unique.set(k,r)}
+  panel=`<div class="rel-source"><h3>${escapeHtml(chosen.name)}</h3><p>${escapeHtml(chosen.summary)}</p><details class="entry-options"><summary>更多操作</summary>${personalTags(chosen)}<button data-open="${chosen.id}" data-open-tab="evidence">查看全部 ${chosen.explicitReferences} 处证据</button></details></div>${Disclosure.list('relation-targets',[...unique.values()],r=>edgeHtml(r,chosen),'',chosen.id)}`;
+ }
+ $('view').innerHTML=`<div class="results-heading"><h2>主文件中的指向 <small> / ${owners.length} 个入口</small></h2></div><div class="rel-grid"><div class="rel-owners" aria-label="有明确指向的 Skills">${Disclosure.list('relation-owners',owners,ownerRow,'',[state.query,state.category,state.scope,state.relation].join('|'))}</div><div>${panel}</div></div>`;
 }
 
 let beforeReaderFocus=null;
-function openReader(id,tab='source',line=null,push=true,modeOverride=null){
+function openReader(id,tab='overview',line=null,push=true,modeOverride=null){
  const s=byId.get(id);if(!s){toast('本轮索引中未找到该主文件');return}
  if(state.reader&&push)state.readerHistory.push({id:state.reader,tab:state.readerTab,line:state.line,modeOverride:state.readerModeOverride});
  if(!$('overlay').hidden){}else beforeReaderFocus=document.activeElement;
@@ -275,17 +287,35 @@ function openReader(id,tab='source',line=null,push=true,modeOverride=null){
  $('readerTitle').textContent=s.displayName||s.name;$('readerPath').textContent=s.entryType?s.identifier:s.path;$('overlay').hidden=false;document.body.classList.add('modal-open');
  renderReader();$('closeReader').focus();
 }
-function closeReader(){state.reader=null;state.readerModeOverride=null;state.readerHistory=[];$('overlay').hidden=true;document.body.classList.remove('modal-open');if(beforeReaderFocus?.isConnected)beforeReaderFocus.focus();else{const replacement=[...document.querySelectorAll('[data-open]')].find(b=>b.offsetParent!==null&&b.dataset.open===beforeReaderFocus?.dataset.open&&b.dataset.openTab===beforeReaderFocus?.dataset.openTab);(replacement||$(state.view==='canvas'?'canvasSearch':'search')).focus()}}
+function closeReader(){
+ state.reader=null;state.readerModeOverride=null;state.readerHistory=[];
+ $('overlay').hidden=true;document.body.classList.remove('modal-open');
+ $('readerContent').replaceChildren();$('readerTitle').textContent='';$('readerPath').textContent='';
+ const previous=beforeReaderFocus;
+ let target=previous?.isConnected&&!previous.closest('[hidden]')?previous:null;
+ if(!target&&previous?.dataset.open){
+  target=[...document.querySelectorAll('button[data-open]')].find(b=>!b.closest('[hidden]')&&b.dataset.open===previous.dataset.open&&b.dataset.openTab===previous.dataset.openTab);
+ }
+ if(target){
+  for(let panel=target.parentElement?.closest('details');panel;panel=panel.parentElement?.closest('details'))panel.open=true;
+  target.focus({preventScroll:true});
+ }
+ if(!target||document.activeElement!==target)$(state.view==='canvas'?(state.canvasId?'canvasSearch':'canvasBoardNew'):'search').focus();
+}
 function renderReader(){
  const s=byId.get(state.reader);if(!s)return;
- const isEnv=!!s.entryType;
- if(isEnv&&state.readerTab!=='tags')state.readerTab='details';
- $('tabSource').hidden=$('tabEvidence').hidden=$('downloadSource').hidden=$('readerMode').closest('label').hidden=isEnv;
- $('readerEyebrow').textContent=isEnv?entryTypeLabel(s)+' / 环境条目':'SOURCE READER / 主文件阅读器';
- $('tabDetails').textContent=isEnv?'入口与来源':'状态与文件信息';
- $('copyPath').textContent=isEnv?'复制入口':'复制路径';
+ const isKb=s.entryType==='kb',isEnv=!!s.entryType&&!isKb;
+ if((isEnv||isKb)&&state.readerTab==='evidence')state.readerTab='details';
+ if((isEnv||(isKb&&s.resource==='library'))&&state.readerTab==='source')state.readerTab='overview';
+ $('tabSource').hidden=isEnv||(isKb&&s.resource==='library');$('tabEvidence').hidden=!!s.entryType;
+ $('downloadSource').hidden=$('readerMode').closest('label').hidden=!!s.entryType||state.readerTab!=='source';
+ $('copyPath').hidden=$('readerPath').hidden=state.readerTab!=='details'&&state.readerTab!=='source';
+ $('readerEyebrow').textContent=isKb?'本地知识库':isEnv?entryTypeLabel(s)+' / 环境条目':'主文件阅读器';
+ $('tabDetails').textContent=isKb?'资料来源':isEnv?'入口与来源':'状态与文件信息';
+ $('copyPath').textContent=isKb?'复制来源':isEnv?'复制入口':'复制路径';
  document.querySelectorAll('[data-reader-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.readerTab===state.readerTab)));
- if(!isEnv){
+ if(isKb)$('tabSource').textContent='阅读正文';
+ if(!s.entryType){
   const presentation=readerPresentation(s);
   $('readerMode').value=presentation.requested;
   $('tabSource').textContent=presentation.mode==='zh'?'SKILL.md 中文':presentation.mode==='bilingual'?'SKILL.md 双语':'SKILL.md 原文';
@@ -293,9 +323,12 @@ function renderReader(){
   updateDownloadAction(s,presentation);
  }
  $('tabTags').textContent=`我的标签 (${skillTags.get(s).length}/${AtlasTags.MAX_TAGS})`;
- if(state.readerTab==='source')renderSource(s);
+ if(state.readerTab==='overview'){
+  $('readerContent').innerHTML=`<section class="reader-panel entry-overview"><h3>${escapeHtml(s.category||entryTypeLabel(s))}</h3><p>${escapeHtml(s.summary||s.name)}</p>${s.status?`<p>${escapeHtml(s.status)}</p>`:''}${isKb&&s.resource==='library'?`<button data-kb-browse="${s.id}">浏览 ${s.count} 篇资料</button>`:''}</section>`;
+ }
+ if(state.readerTab==='source'){if(isKb)Knowledge.readText(s);else renderSource(s)}
  if(state.readerTab==='evidence')renderEvidence(s);
- if(state.readerTab==='details'){if(isEnv)renderEnvironmentDetails(s);else renderDetails(s)}
+ if(state.readerTab==='details'){if(isKb)Knowledge.details(s);else if(isEnv)renderEnvironmentDetails(s);else renderDetails(s)}
  if(state.readerTab==='tags')renderTagEditor(s);
  let back=$('backReader');if(!back){back=document.createElement('button');back.id='backReader';back.textContent='← 上个文件';back.onclick=()=>{const p=state.readerHistory.pop();if(p)openReader(p.id,p.tab,p.line,false,p.modeOverride)};document.querySelector('.reader-actions').prepend(back)}back.hidden=!state.readerHistory.length;
 }
@@ -341,7 +374,7 @@ function renderSource(s){
 function jumpLine(n){const c=$('codeLines');if(!c)return;const line=c.querySelector(`[data-line="${n}"]`);if(!line)return;c.querySelectorAll('.highlight').forEach(el=>el.classList.remove('highlight'));line.classList.add('highlight');c.scrollTo({top:c.scrollTop+line.getBoundingClientRect().top-c.getBoundingClientRect().top-35,behavior:'instant'});state.line=n}
 function renderEvidence(s){
  const refs=s.references.filter(explicit),mentions=s.references.filter(r=>!explicit(r));
- $('readerContent').innerHTML=`<div class="reader-panel"><div class="hint">${s.workflow?'主文件中存在经核对的调用 / 组合，且至少一个目标为独立可见入口。':'当前没有满足「调用 / 组合独立入口」口径的编排标记。'}明确指向共 ${refs.length} 处，分别保留其关系类型。${s.references.some(r=>explicit(r)&&!r.targetId)?' 部分目标未在本轮索引中找到。':''}</div>${refs.length?refs.map(r=>edgeHtml(r,s,true)).join(''):'<div class="empty"><h3>未标记明确指向</h3><p>这不影响查看或使用该 skill；不根据职责、脚本或库名推断依赖。</p></div>'}${mentions.length?`<details><summary>另外 ${mentions.length} 处仅提及 / 非指向记录</summary>${mentions.map(r=>edgeHtml(r,s,true)).join('')}</details>`:''}</div>`;
+ $('readerContent').innerHTML=`<div class="reader-panel"><div class="hint">${s.workflow?'主文件中存在经核对的调用 / 组合，且至少一个目标为独立可见入口。':'当前没有满足「调用 / 组合独立入口」口径的编排标记。'}明确指向共 ${refs.length} 处，分别保留其关系类型。${s.references.some(r=>explicit(r)&&!r.targetId)?' 部分目标未在本轮索引中找到。':''}</div>${refs.length?Disclosure.list('evidence',refs,r=>edgeHtml(r,s),'',s.id):'<div class="empty"><h3>未标记明确指向</h3><p>这不影响查看或使用该 skill；不根据职责、脚本或库名推断依赖。</p></div>'}${mentions.length?`<details><summary>另外 ${mentions.length} 处仅提及 / 非指向记录</summary>${Disclosure.list('mentions',mentions,r=>edgeHtml(r,s),'',s.id)}</details>`:''}</div>`;
 }
 function companionDetails(s){
  const c=s.companions;
@@ -386,13 +419,13 @@ document.addEventListener('click',e=>{
  if(b.hasAttribute('data-remove-tag')){const s=byId.get(b.dataset.tagSkill);if(s)finishTagEdit(skillTags.remove(s,b.dataset.removeTag));return}
  if(b.dataset.view)setView(b.dataset.view==='canvas'?CanvasBoards.routeFor(state.canvasId):b.dataset.view);
  if(b.dataset.category){state[b.dataset.categoryType]=b.dataset.category;render();window.scrollTo({top:0,behavior:'instant'})}
- if(b.dataset.open)openReader(b.dataset.open,b.dataset.openTab||'source');
+ if(b.dataset.open)openReader(b.dataset.open,b.dataset.openTab||'overview');
  if(b.dataset.placeEntry){setView(CanvasBoards.routeFor(state.canvasId));skillCanvas.addSkill(b.dataset.placeEntry)}
  if(b.dataset.readerTab){state.readerTab=b.dataset.readerTab;renderReader()}
  if(b.dataset.evidenceLine)openReader(b.dataset.owner,'source',Number(b.dataset.evidenceLine),state.reader!==b.dataset.owner,'original');
  if(b.dataset.jumpLine)jumpLine(Number(b.dataset.jumpLine));
  if(b.dataset.ownerSelect){
-  const scrollTop=b.parentElement.scrollTop;
+  const scrollTop=b.closest('.rel-owners').scrollTop;
   state.owner=b.dataset.ownerSelect;renderRelations();
   document.querySelector('.rel-owners').scrollTop=scrollTop;
   document.querySelector('.rel-owner.active').focus({preventScroll:true});
@@ -421,7 +454,7 @@ $('placeOnCanvas').onclick=()=>{
  const id=state.reader;
  closeReader();setView(CanvasBoards.routeFor(state.canvasId));skillCanvas.addSkill(id);
 };
-$('copyPath').onclick=()=>{const item=byId.get(state.reader);copyText(item.entryType?item.identifier:item.path,item.entryType?'入口':'路径')};
+$('copyPath').onclick=()=>{const item=byId.get(state.reader);if(item.entryType==='kb')Knowledge.copyOrigin(item);else copyText(item.entryType?item.identifier:item.path,item.entryType?'入口':'路径')};
 $('downloadSource').onclick=()=>{const s=byId.get(state.reader),presentation=readerPresentation(s);if(presentation.mode==='original')download(s.folder+'-SKILL.md',A.documents[s.id],'text/markdown;charset=utf-8');else download('SKILL.zh-CN.md',presentation.translation.record.text,'text/markdown;charset=utf-8')};
 $('exportIndex').onclick=()=>download('本机能力分类清单-'+A.capturedAt.slice(0,10).replaceAll('-','')+'.json',JSON.stringify({capturedAt:A.capturedAt,summary:A.summary,environment:A.environment,skills:A.skills.map(({historical,runtimeBindings,links,...s})=>s),plugins:A.plugins.map(({logo,...p})=>p),mcp:A.mcp.map(({probe,...m})=>m)},null,2),'application/json;charset=utf-8');
 $('clearCategory').onclick=()=>{state[categoriesByView[state.view]]='';render()};
@@ -447,6 +480,11 @@ document.title=atlasDocumentTitle;
 $('snapshotTime').textContent='目录采集 '+A.capturedAt.slice(0,19).replace('T',' ')+'（UTC'+A.capturedAt.slice(-6)+'）';
 $('snapshotSources').textContent=`会话技能清单 ${A.observations?.sessionSkills?.capturedAt||'日期未知'} · 会话工具清单 ${A.observations?.sessionTools?.capturedAt||'日期未知'}`;
 renderStats();
+Knowledge.init();
+window.addEventListener('atlas-knowledge-changed',()=>{
+ if(state.reader&&!byId.has(state.reader))closeReader();
+ if(['canvas','knowledge','tags'].includes(state.view))render();
+});
 window.addEventListener('hashchange',readRoute);
 if(!readRoute())render();
 window.__atlasReady=true;

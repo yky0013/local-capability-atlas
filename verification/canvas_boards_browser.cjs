@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
-const {chromium} = require('C:/Users/yky/.codex/skill-runtimes/huashu-design-node-20261101/node_modules/playwright');
+const {chromium,showAll,showManage}=require('./browser_support.cjs');
 const root = path.resolve(__dirname, '..');
 const url = pathToFileURL(path.join(root, '打开分类网页.html')).href;
 const out = process.env.ATLAS_QA_OUT || __dirname;
@@ -28,12 +28,13 @@ async function create(page, name) {
   return selected(page);
 }
 async function rename(page, name) {
-  await page.locator('#canvasBoardRename').click();
+  await showManage(page); await page.locator('#canvasBoardRename').click();
   await page.locator('#canvasBoardName').fill(name);
   await page.locator('#canvasBoardName').press('Enter');
   await page.waitForFunction(() => document.getElementById('canvasBoardForm').hidden || !!document.getElementById('canvasBoardFeedback').textContent);
 }
 async function add(page, skillId) {
+  await showAll(page,'palette');
   const expected = (await count(page)) + 1;
   await page.locator(`[data-add-skill="${skillId}"]`).click();
   await page.waitForFunction(n => document.querySelectorAll('[data-canvas-node]').length === n, expected);
@@ -99,7 +100,7 @@ async function add(page, skillId) {
     await page.waitForFunction(id => state.canvasId === id, a);
     await page.goForward(); await page.waitForFunction(id => state.canvasId === id, b);
     check('browser back and forward recover the requested board', await count(page) === 1 && await heading(page) === '图形摘要草稿');
-    await page.locator('#nav [data-view="skills"]').click();
+    await page.locator('#nav [data-view="skills"]').click(); await showAll(page,'skills');
     await page.locator(`[data-skill-row="${legacy.ids[0]}"] .skill-name`).click();
     await page.locator('#placeOnCanvas').click();
     await page.waitForFunction(() => document.querySelectorAll('[data-canvas-node]').length === 2);
@@ -110,7 +111,7 @@ async function add(page, skillId) {
 
     const other = await context.newPage(); other.on('pageerror', e => errors.push(e.message));
     await other.goto(deepLink); await ready(other);
-    await other.locator('#canvasBoardRename').click(); await other.locator('#canvasBoardName').fill('还在编辑');
+    await showManage(other); await other.locator('#canvasBoardRename').click(); await other.locator('#canvasBoardName').fill('还在编辑');
     await choose(page, a); await rename(page, '实验与仿真');
     await other.waitForFunction(() => document.getElementById('pageTitle').textContent === '实验与仿真');
     check('a rename synchronizes between windows without discarding a draft', await other.locator('#canvasBoardName').inputValue() === '还在编辑' && await count(other) === 2);
@@ -123,7 +124,7 @@ async function add(page, skillId) {
     await page.waitForFunction(() => [...document.querySelectorAll('#canvasBoardSelect option')].filter(o => o.textContent.startsWith('同名画布（')).length === 2);
     check('duplicate names remain individually selectable', await selected(page) !== await selected(other));
     await choose(page, a); await page.locator('#canvasFit').click();
-    await page.locator('#canvasBoardRename').click();
+    await showManage(page); await page.locator('#canvasBoardRename').click();
     await page.screenshot({path: path.join(out, '多画布与重命名.png')});
     await page.locator('#canvasBoardCancel').click();
 

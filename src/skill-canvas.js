@@ -38,7 +38,7 @@ function createCanvasStore(id, onChange, initialBoard) {
     for (const node of data.nodes) {
       if (!node || typeof node.id !== 'string' || !node.id || ids.has(node.id) ||
           typeof node.skillKey !== 'string' || typeof node.name !== 'string' ||
-          (node.entryType !== undefined && !['skill','cli','api'].includes(node.entryType)) ||
+          (node.entryType !== undefined && !['skill','cli','api','kb'].includes(node.entryType)) ||
           !Number.isFinite(node.x) || !Number.isFinite(node.y)) throw new Error('Invalid canvas node');
       ids.add(node.id);
     }
@@ -146,12 +146,17 @@ function createSkillCanvas() {
   function nodeById(id) { return store.board.nodes.find(node => node.id === id); }
   function nodeElement(id) { return document.getElementById('canvas-node-' + id); }
   function edgeMatches(a, b) { return !!a && !!b && a.from === b.from && a.to === b.to; }
+  function knowledgeItems() {
+    const items=new Map(Knowledge.rows().map(e=>[e.id,e]));
+    for(const entry of Knowledge.cached())if(skillTags.get(entry).length)items.set(entry.id,entry);
+    return [...items.values()];
+  }
 
   function collectTags() {
     labels = new Map();
     paletteCount = 0;
     tagOptions = new Map([['untagged', {name: '未标记', count: 0}]]);
-    for (const skill of catalog) {
+    for (const skill of [...catalog,...knowledgeItems()]) {
       const names = skillTags.get(skill);
       labels.set(skill.id, names);
       if (paletteKind !== 'all' && entryKind(skill) !== paletteKind) continue;
@@ -169,11 +174,12 @@ function createSkillCanvas() {
   function renderFilters() {
     const rows = [['all', {name: paletteKind === 'skill' ? '全部技能' : '全部条目', count: paletteCount}], ['untagged', tagOptions.get('untagged')],
       ...[...tagOptions].filter(([key]) => key !== 'untagged').sort((a, b) => a[1].name.localeCompare(b[1].name, 'zh-CN'))];
-    $('canvasTagOptions').innerHTML = rows.map(([key, option]) => {
+    const optionRow = ([key, option]) => {
       const pressed = key === 'all' ? !filters.size : filters.has(key);
       return `<button type="button" data-canvas-filter="${escapeHtml(key)}" aria-pressed="${pressed}">
         <span class="canvas-check" aria-hidden="true">${pressed ? '✓' : ''}</span><span>${escapeHtml(option.name)}</span><small>${option.count}</small></button>`;
-    }).join('') + (rows.length > 2 ? '<p>多选时匹配任一标签</p>' : '');
+    };
+    $('canvasTagOptions').innerHTML = Disclosure.list('palette-tags',rows,optionRow,'',paletteKind) + (rows.length > 2 ? '<p>多选时匹配任一标签</p>' : '');
     const names = [...filters].map(key => tagOptions.get(key).name);
     $('canvasTagSelection').textContent = names.length > 1 ? `已选 ${names.length} 项` : names[0] || '全部';
     $('canvasTagSelection').title = names.join('、');
@@ -181,16 +187,19 @@ function createSkillCanvas() {
 
   function renderChoices(resetScroll = false) {
     const query = AtlasTags.identity($('canvasSearch').value);
-    const matches = (onFigures() ? figureCatalog : catalog).filter(skill => {
+    const usesKnowledge=paletteKind==='kb'||paletteKind==='all';
+    if(usesKnowledge)Knowledge.palette(query,()=>{if(state.view==='canvas'&&(paletteKind==='kb'||paletteKind==='all')){collectTags();renderFilters();renderChoices();}});
+    const options=onFigures()?figureCatalog:catalog;
+    const matches = (usesKnowledge?[...options,...knowledgeItems()]:options).filter(skill => {
       if (paletteKind !== 'all' && entryKind(skill) !== paletteKind) return false;
-      const names = labels.get(skill.id);
+      const names = labels.get(skill.id)||skillTags.get(skill);
       if (filters.size && !(names.length ? names.some(name => filters.has('tag:' + AtlasTags.identity(name))) : filters.has('untagged'))) return false;
-      return !query || AtlasTags.identity([skill.name, skill.displayName, skill.summary, skill.path, skill.identifier, skill.category, skill.group, ...(skill.evidence || []), ...names].join(' ')).includes(query);
+      return !query || (skill.entryType==='kb'&&Knowledge.rows().some(row=>row.id===skill.id)) || AtlasTags.identity([skill.name, skill.displayName, skill.summary, skill.path, skill.identifier, skill.category, skill.group, ...(skill.evidence || []), ...names].join(' ')).includes(query);
     });
     const scroll = resetScroll ? 0 : choices.scrollTop;
     $('canvasLibraryCount').textContent = `${matches.length} 项`;
-    choices.innerHTML = matches.map(skill => {
-      const name = escapeHtml(skillName(skill)), tags = labels.get(skill.id);
+    const row=skill => {
+      const name = escapeHtml(skillName(skill)), tags = labels.get(skill.id)||skillTags.get(skill);
       const skillOrigin = active(skill) ? (nameCounts.get(skill.name) > 1 ? skill.origin : '') : visibility[skill.visibility];
       const source = skill.entryType ? entryTypeLabel(skill) + ' · ' + skill.group : [paletteKind === 'all' ? 'Skill' : '', skillOrigin].filter(Boolean).join(' · ');
       return `<div class="canvas-choice" draggable="true" data-canvas-skill="${escapeHtml(skill.id)}" data-kind="${entryKind(skill)}" title="${escapeHtml(skill.summary + '\n' + (skill.identifier || skill.path))}">
@@ -198,7 +207,11 @@ function createSkillCanvas() {
         <button type="button" class="canvas-add" data-add-skill="${skill.id}" aria-label="添加 ${name} 到画布" title="添加到画布">+</button>
         <div class="canvas-choice-meta">${source ? `<span>${escapeHtml(source)}</span>` : ''}<button type="button" data-open="${skill.id}" data-open-tab="tags" aria-label="编辑 ${name} 的标签" title="编辑标签">${tags.length ? escapeHtml(tags.join(' · ')) : '＋ 标签'}</button></div>
       </div>`;
-    }).join('') || '<div class="canvas-no-matches"><p>没有匹配的条目</p><button type="button" data-canvas-reset>清除筛选</button></div>';
+    };
+    const moreKnowledge=usesKnowledge&&(paletteKind==='kb'||Knowledge.total>12);
+    choices.innerHTML=(matches.length?Disclosure.list('palette',matches,row,'canvas-paged-choices',[paletteKind,query,...filters].join('|')):'<div class="canvas-no-matches"><p>没有匹配的条目</p><button type="button" data-canvas-reset>清除筛选</button></div>')+
+      (moreKnowledge?`<button type="button" class="text-button kb-palette-link" data-kb-search>在知识库中浏览${Knowledge.total>12?'全部 '+Knowledge.total+' 条匹配资料':''}</button>`:'')+
+      (paletteKind==='kb'&&Knowledge.problem?`<p class="kb-palette-note">${escapeHtml(Knowledge.problem)}</p>`:'');
     choices.scrollTop = scroll;
   }
 
@@ -221,6 +234,7 @@ function createSkillCanvas() {
   });
   $('canvasSearch').addEventListener('input', () => renderChoices(true));
   choices.addEventListener('click', event => {
+    if(event.target.closest('[data-kb-search]')){Knowledge.searchAll($('canvasSearch').value);return}
     const add = event.target.closest('[data-add-skill]');
     if (add) addSkill(add.dataset.addSkill);
     if (event.target.closest('[data-canvas-reset]')) {
@@ -385,8 +399,8 @@ function createSkillCanvas() {
     const names = skill ? labels.get(skill.id) || [] : [];
     const linkText = !linkFrom ? '连线' : linkFrom === node.id ? '取消' : '连到这里';
     const kind = node.entryType || entryKind(skill);
-    const availability = !skill ? '当前索引未收录' : !skill.entryType && !active(skill) ? visibility[skill.visibility] : '';
-    const typeLabel = kind === 'skill' ? (showTypes ? 'Skill' : '') : kind.toUpperCase();
+    const availability = !skill ? (kind==='kb'?'资料暂不可用':'当前索引未收录') : !skill.entryType && !active(skill) ? visibility[skill.visibility] : '';
+    const typeLabel = kind === 'skill' ? (showTypes ? 'Skill' : '') : kind==='kb'?(skill?entryTypeLabel(skill):'知识资料'):kind.toUpperCase();
     const status = [typeLabel, availability].filter(Boolean).join(' · ');
     const position = gesture?.nodeId === node.id ? gesture.position : node;
     const step = onFigures() && figureSteps.get(node.id);
@@ -408,7 +422,7 @@ function createSkillCanvas() {
       $('canvasHint').textContent = nodeName(nodeById(selectedEdge.from)) + ' → ' + nodeName(nodeById(selectedEdge.to));
       action.textContent = '移除连线';
     } else {
-      $('canvasHint').textContent = onFigures() ? '箭头表示建议的绘图顺序。点「详情」可查看每一步使用的条目。' : '拖动卡片调整位置，拖动空白处平移，滚轮缩放。';
+      $('canvasHint').textContent = onFigures() ? '箭头表示建议的绘图顺序。点选卡片，再点「详情」查看对应条目。' : '点选卡片可连线或查看详情，拖动空白处平移，滚轮缩放。';
     }
   }
   function renderBoard() {
@@ -419,11 +433,11 @@ function createSkillCanvas() {
     const focusedButton = focusedNode && document.activeElement.closest('button');
     const buttonIndex = focusedButton ? [...focusedNode.querySelectorAll('button')].indexOf(focusedButton) : -1;
     const focusedEdge = document.activeElement?.closest('[data-edge-from]')?.dataset;
-    const kinds = {skill: 0, cli: 0, api: 0};
+    const kinds = {skill: 0, cli: 0, api: 0, kb: 0};
     for (const node of nodes) kinds[node.entryType || entryKind(lookup(node))]++;
-    nodesLayer.innerHTML = nodes.map(node => nodeHtml(node, !!(kinds.cli || kinds.api))).join('');
+    nodesLayer.innerHTML = nodes.map(node => nodeHtml(node, !!(kinds.cli || kinds.api || kinds.kb))).join('');
     renderEdges(); renderContext();
-    const parts = kinds.cli || kinds.api ? [[kinds.skill,'Skill'],[kinds.cli,'CLI'],[kinds.api,'API']].filter(([n]) => n).map(([n,label]) => n+' 个 '+label) : [nodes.length+' 个技能'];
+    const parts = kinds.cli || kinds.api || kinds.kb ? [[kinds.skill,'Skill'],[kinds.cli,'CLI'],[kinds.api,'API'],[kinds.kb,'知识资料']].filter(([n]) => n).map(([n,label]) => n+' 个 '+label) : [nodes.length+' 个技能'];
     $('canvasCounts').textContent = [...parts, edges.length+' 条连线'].join(' · ');
     picker.describeDeletion();
     $('canvasEmpty').hidden = nodes.length > 0;
@@ -577,6 +591,9 @@ function createSkillCanvas() {
         return;
       }
       store.refresh(); collectTags(); renderFilters(); renderChoices(); renderBoard();
+      Knowledge.hydrate([...store.board.nodes.filter(n=>n.entryType==='kb').map(n=>n.skillId),...skillTags.entries().map(([k])=>k.startsWith('kb:')?k.slice(3):null)],()=>{
+        if(state.view==='canvas'&&store){collectTags();renderFilters();renderChoices();renderBoard();}
+      });
       camera ??= readCamera();
       if (!camera) fit(); else paintCamera();
     },
